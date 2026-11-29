@@ -257,8 +257,8 @@ const processVideo9x16_30fps = async () => {
   errorMessage.value = "";
   processedBlob.value = null;
 
-  const targetW = 720;
-  const targetH = 1280;
+  const targetW = 480;
+  const targetH = 854;
   const fps = 30;
 
   const canvas = document.createElement("canvas");
@@ -273,7 +273,7 @@ const processVideo9x16_30fps = async () => {
   const stream = canvas.captureStream(fps);
   const recorder = new MediaRecorder(stream, {
     mimeType,
-    videoBitsPerSecond: 2_500_000,
+    videoBitsPerSecond: 1_000_000,
   });
 
   const chunks = [];
@@ -312,14 +312,17 @@ const processVideo9x16_30fps = async () => {
     }
 
     if (bgMode.value === "blur") {
-      ctx.save();
-      ctx.filter = "blur(24px) brightness(0.6)";
-      ctx.drawImage(srcVideo, -40, -40, targetW + 80, targetH + 80);
-      ctx.restore();
-    } else {
-      ctx.fillStyle = solidBgColor.value;
-      ctx.fillRect(0, 0, targetW, targetH);
-    }
+  // Evita ctx.filter="blur" en tiempo real para no ahogar el CPU
+  ctx.fillStyle = "#0f172a";
+  ctx.fillRect(0, 0, targetW, targetH);
+  ctx.save();
+  ctx.globalAlpha = 0.35;
+  ctx.drawImage(srcVideo, -24, -24, targetW + 48, targetH + 48);
+  ctx.restore();
+} else {
+  ctx.fillStyle = solidBgColor.value;
+  ctx.fillRect(0, 0, targetW, targetH);
+}
 
     const rect = computeRectInCanvas(
       srcVideo.videoWidth,

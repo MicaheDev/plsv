@@ -47,3 +47,14 @@ export const categoryOptions = [
 export const categoryLabelMap = Object.fromEntries(
   categoryOptions.map(({ value, label }) => [value, label])
 );
+
+const challengeTypeOptions = [
+  { label: "Demostración / Explicación", value: "DEMO" },
+  { label: "Opción Múltiple", value: "QUIZ_MULTIPLE" },
+  //{ label: "Opción Múltiple Invertido", value: "REVERSE_QUIZ" },
+  //{ label: "Emparejamiento", value: "MATCHING" },
+  //{ label: "Práctica Libre", value: "FREE_PRACTICE" },
+];
+
+export const getChallengeType = (value) =>
+  challengeTypeOptions.find(o => o.value === value)?.label ?? value;
