@@ -25,8 +25,8 @@ dev-dist
 *.sw?
 
 # PocketBase
-pocketbase/pocketbase
-pocketbase/*.exe
-pocketbase/pb_data/
-!pocketbase/pb_migrations/
-!pocketbase/pb_hooks/
+#pocketbase/pocketbase
+#pocketbase/*.exe
+#pocketbase/pb_data/
+#!pocketbase/pb_migrations/
+#!pocketbase/pb_hooks/
