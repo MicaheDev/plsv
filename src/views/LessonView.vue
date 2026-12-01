@@ -869,7 +869,7 @@ const retryLesson = async () => {
     <div v-if="mediaSheetSigns.length > 0" class="flex flex-col items-center gap-3">
       <div
         @click="playSheetFromStart"
-        class="w-60 sm:w-64 aspect-[9/16] rounded-2xl overflow-hidden bg-slate-950 border-2 border-slate-300 relative cursor-pointer"
+        class="w-64 sm:w-72 aspect-[4/5] rounded-2xl overflow-hidden bg-slate-950 border-2 border-slate-300 relative cursor-pointer"
         title="Toca para repetir"
       >
         <video

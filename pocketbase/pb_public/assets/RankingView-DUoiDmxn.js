@@ -1,0 +1,1 @@
+import{_ as a}from"./Working.vue_vue_type_script_setup_true_lang-5vrULarR.js";import{E as e,o}from"./index-DFVCJr_g.js";const s={__name:"RankingView",setup(r){return(_,t)=>(o(),e(a))}};export{s as default};

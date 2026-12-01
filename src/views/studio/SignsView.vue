@@ -268,7 +268,7 @@ const deleteSign = async (sign) => {
       <!-- Visor 9:16 del Video -->
       <div class="flex justify-center">
         <div
-          class="w-60 sm:w-64 aspect-[9/16] rounded-2xl overflow-hidden bg-slate-950 border-2 border-slate-300"
+            class="relative w-full max-w-sm aspect-[13/10] rounded-2xl overflow-hidden bg-slate-950 border-2 border-teal-500 select-none"
         >
           <video
             v-if="getVideoUrl(selectedSign)"

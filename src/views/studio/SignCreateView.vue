@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch, onBeforeUnmount } from "vue";
+import { ref, computed, onBeforeUnmount } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import Button from "@/components/Button.vue";
 import Input from "@/components/Input.vue";
@@ -16,6 +16,9 @@ import {
   faPlay,
   faPause,
   faRotateRight,
+  faVideo,
+  faStop,
+  faCameraRotate,
 } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 
@@ -31,8 +34,16 @@ const signForm = ref({
   grammatical_category: "NOUN",
 });
 
+// Grabación en vivo desde smartphone (13:10)
+const isCameraOpen = ref(false);
+const isRecordingCamera = ref(false);
+const facingMode = ref("user"); // "user" | "environment"
+const cameraVideoEl = ref(null);
+let cameraStream = null;
+let cameraRecorder = null;
+let cameraChunks = [];
 
-// Estado del video y recorte temporal
+// Estado del video y recorte temporal A -> B
 const rawVideoUrl = ref("");
 const rawVideoName = ref("");
 const videoInputEl = ref(null);
@@ -51,14 +62,17 @@ const clipDuration = computed(() =>
   Math.max(0, Number((trimEnd.value - trimStart.value).toFixed(2))),
 );
 
-// Encuadre 9:16 con libertad de valores (sliders + inputs numéricos)
+// Encuadre 13:10 (520x400) y guías de cabeza / cintura
 const zoom = ref(1);
-const offsetX = ref(0); // % relativo al ancho del marco 9:16
-const offsetY = ref(0); // % relativo al alto del marco 9:16
-const bgMode = ref("blur"); // "blur" | "solid"
-const solidBgColor = ref("#0f172a");
+const offsetX = ref(0);
+const offsetY = ref(0);
+const bgTone = ref("black"); // "black" | "white"
 const showDummyOverlay = ref(true);
 const showCropGuides = ref(true);
+
+const solidBgColor = computed(() =>
+  bgTone.value === "white" ? "#ffffff" : "#000000",
+);
 
 // Imágenes multimedia de la seña en PocketBase: `image` y `representation_image`
 const signImageFile = ref(null);
@@ -76,6 +90,107 @@ const canProcess = computed(
   () => Boolean(rawVideoUrl.value) && clipDuration.value > 0.05,
 );
 
+const stopCameraStream = () => {
+  if (cameraRecorder && cameraRecorder.state !== "inactive") {
+    try {
+      cameraRecorder.stop();
+    } catch (_) {}
+  }
+  cameraRecorder = null;
+
+  if (cameraStream) {
+    cameraStream.getTracks().forEach((t) => t.stop());
+    cameraStream = null;
+  }
+  isRecordingCamera.value = false;
+  isCameraOpen.value = false;
+};
+
+const startCamera = async () => {
+  errorMessage.value = "";
+  stopCameraStream();
+
+  if (!navigator.mediaDevices?.getUserMedia) {
+    errorMessage.value =
+      "Tu navegador no soporta cámara directa. Puedes seleccionar o arrastrar un video.";
+    return;
+  }
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: facingMode.value,
+        width: { ideal: 640 },
+        height: { ideal: 480 },
+        aspectRatio: { ideal: 13 / 10 },
+      },
+      audio: false,
+    });
+
+    cameraStream = stream;
+    isCameraOpen.value = true;
+
+    await new Promise((r) => setTimeout(r, 30));
+    if (cameraVideoEl.value) {
+      cameraVideoEl.value.srcObject = stream;
+      await cameraVideoEl.value.play();
+    }
+  } catch (err) {
+    console.error("Error al abrir cámara:", err);
+    errorMessage.value =
+      "No se pudo acceder a la cámara. Verifica permisos o usa un archivo de video.";
+  }
+};
+
+const switchCamera = async () => {
+  facingMode.value = facingMode.value === "user" ? "environment" : "user";
+  if (isCameraOpen.value) {
+    await startCamera();
+  }
+};
+
+const startRecording = () => {
+  if (!cameraStream || isRecordingCamera.value) return;
+
+  const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp8")
+    ? "video/webm;codecs=vp8"
+    : MediaRecorder.isTypeSupported("video/webm")
+      ? "video/webm"
+      : "";
+
+  cameraChunks = [];
+  cameraRecorder = mimeType
+    ? new MediaRecorder(cameraStream, {
+        mimeType,
+        videoBitsPerSecond: 900_000,
+      })
+    : new MediaRecorder(cameraStream, { videoBitsPerSecond: 900_000 });
+
+  cameraRecorder.ondataavailable = (ev) => {
+    if (ev.data && ev.data.size > 0) cameraChunks.push(ev.data);
+  };
+
+  cameraRecorder.onstop = () => {
+    const type = cameraRecorder?.mimeType || "video/webm";
+    const blob = new Blob(cameraChunks, { type });
+    const file = new File([blob], `grabacion_13x10_${Date.now()}.webm`, {
+      type,
+    });
+    stopCameraStream();
+    setVideoSource(file);
+  };
+
+  cameraRecorder.start();
+  isRecordingCamera.value = true;
+};
+
+const stopRecording = () => {
+  if (cameraRecorder && cameraRecorder.state !== "inactive") {
+    cameraRecorder.stop();
+  }
+  isRecordingCamera.value = false;
+};
+
 const setVideoSource = (file) => {
   if (!file || !file.type.startsWith("video/")) {
     errorMessage.value = "Selecciona un archivo de video válido.";
@@ -84,6 +199,11 @@ const setVideoSource = (file) => {
   errorMessage.value = "";
   if (rawVideoUrl.value) URL.revokeObjectURL(rawVideoUrl.value);
   processedBlob.value = null;
+  isPlayingPreview.value = false;
+  duration.value = 0;
+  trimStart.value = 0;
+  trimEnd.value = 0;
+  currentPlayTime.value = 0;
   rawVideoName.value = file.name;
   rawVideoUrl.value = URL.createObjectURL(file);
 };
@@ -101,18 +221,47 @@ const onVideoDrop = (e) => {
 };
 
 const onLoadedMetadata = () => {
-  if (!videoEl.value) return;
-  const d = Number((videoEl.value.duration || 0).toFixed(2));
+  const v = videoEl.value;
+  if (!v) return;
+  const d = Number((v.duration || 0).toFixed(2));
   duration.value = d;
   trimStart.value = 0;
   trimEnd.value = d;
   currentPlayTime.value = 0;
+  v.currentTime = 0;
 };
 
-// Reproducción en vivo respetando el tramo [trimStart, trimEnd] sin modificar el archivo
+const seekVideoTo = (seconds) => {
+  const v = videoEl.value;
+  if (!v) return Promise.resolve();
+
+  const maxSec = duration.value > 0 ? duration.value : Number(seconds) || 0;
+  const target = Math.max(0, Math.min(Number(seconds) || 0, maxSec));
+  currentPlayTime.value = Number(target.toFixed(2));
+
+  if (Math.abs(v.currentTime - target) < 0.02) {
+    return Promise.resolve();
+  }
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      v.removeEventListener("seeked", onSeeked);
+      currentPlayTime.value = Number(v.currentTime.toFixed(2));
+      resolve();
+    };
+    const onSeeked = () => finish();
+    v.addEventListener("seeked", onSeeked, { once: true });
+    v.currentTime = target;
+    setTimeout(finish, 200);
+  });
+};
+
 const togglePlayTrimmedRange = async () => {
   const v = videoEl.value;
-  if (!v) return;
+  if (!v || isProcessing.value) return;
 
   if (!v.paused) {
     v.pause();
@@ -121,10 +270,13 @@ const togglePlayTrimmedRange = async () => {
   }
 
   const start = Math.max(0, Number(trimStart.value) || 0);
-  const end = Number(trimEnd.value) > start ? Number(trimEnd.value) : duration.value;
+  const end =
+    Number(trimEnd.value) > start
+      ? Number(trimEnd.value)
+      : duration.value || start + 1;
 
-  if (v.currentTime < start || v.currentTime >= end) {
-    v.currentTime = start;
+  if (v.currentTime < start - 0.03 || v.currentTime >= end - 0.02) {
+    await seekVideoTo(start);
   }
 
   try {
@@ -139,7 +291,8 @@ const onTimeUpdate = () => {
   const v = videoEl.value;
   if (!v || isProcessing.value) return;
 
-  currentPlayTime.value = Number(v.currentTime.toFixed(2));
+  const now = Number(v.currentTime.toFixed(2));
+  currentPlayTime.value = now;
 
   const start = Math.max(0, Number(trimStart.value) || 0);
   const end = Number(trimEnd.value) || duration.value;
@@ -147,48 +300,52 @@ const onTimeUpdate = () => {
   if (end > start && v.currentTime >= end) {
     if (loopTrimRange.value && !v.paused) {
       v.currentTime = start;
+      currentPlayTime.value = start;
     } else {
       v.pause();
       isPlayingPreview.value = false;
       v.currentTime = end;
+      currentPlayTime.value = end;
     }
   }
 };
 
-const onScrubTimeline = (e) => {
+const onScrubTimeline = async (e) => {
   const val = Number(e.target.value);
-  currentPlayTime.value = val;
-  if (videoEl.value) {
-    videoEl.value.currentTime = val;
+  if (videoEl.value && !videoEl.value.paused) {
+    videoEl.value.pause();
+    isPlayingPreview.value = false;
   }
+  await seekVideoTo(val);
 };
 
-// Normalizar valores numéricos manuales de inicio/fin
-const normalizeTrimInputs = () => {
+const applyTrimChange = async (source = "start") => {
   let s = Number(trimStart.value);
   let e = Number(trimEnd.value);
+  const maxD = duration.value > 0 ? duration.value : Math.max(s, e, 0);
 
   if (Number.isNaN(s) || s < 0) s = 0;
-  if (duration.value > 0 && s > duration.value) s = duration.value;
+  if (maxD > 0 && s > maxD) s = maxD;
 
   if (Number.isNaN(e) || e <= s) {
-    e = duration.value > 0 ? Math.min(duration.value, Number((s + 0.2).toFixed(2))) : Number((s + 0.2).toFixed(2));
+    e =
+      maxD > 0
+        ? Math.min(maxD, Number((s + 0.2).toFixed(2)))
+        : Number((s + 0.2).toFixed(2));
   }
-  if (duration.value > 0 && e > duration.value) e = duration.value;
+  if (maxD > 0 && e > maxD) e = maxD;
 
-  trimStart.value = Number(s.toFixed(2));
-  trimEnd.value = Number(e.toFixed(2));
-};
+  s = Number(s.toFixed(2));
+  e = Number(e.toFixed(2));
 
-watch(trimStart, (val) => {
+  trimStart.value = s;
+  trimEnd.value = e;
+  processedBlob.value = null;
+
   if (videoEl.value && !isPlayingPreview.value && !isProcessing.value) {
-    const num = Number(val);
-    if (!Number.isNaN(num) && num >= 0) {
-      videoEl.value.currentTime = Math.min(num, duration.value || num);
-      currentPlayTime.value = videoEl.value.currentTime;
-    }
+    await seekVideoTo(source === "end" ? e : s);
   }
-});
+};
 
 const resetFraming = () => {
   zoom.value = 1;
@@ -196,7 +353,7 @@ const resetFraming = () => {
   offsetY.value = 0;
 };
 
-// Cálculo compartido para previsualización 9:16 y exportación 720x1280
+// Cálculo compartido en proporción 13:10 (520x400)
 const computeRectInCanvas = (vw, vh, canvasW, canvasH, pctX, pctY, zoomVal) => {
   const safeVw = vw || canvasW;
   const safeVh = vh || canvasH;
@@ -219,12 +376,11 @@ const computeRectInCanvas = (vw, vh, canvasW, canvasH, pctX, pctY, zoomVal) => {
   };
 };
 
-// Estilo visual en la previsualización 9:16
 const videoPreviewStyle = computed(() => {
-  const vw = videoEl.value?.videoWidth || 1280;
-  const vh = videoEl.value?.videoHeight || 720;
-  const boxW = previewBoxEl.value?.clientWidth || 270;
-  const boxH = previewBoxEl.value?.clientHeight || 480;
+  const vw = videoEl.value?.videoWidth || 520;
+  const vh = videoEl.value?.videoHeight || 400;
+  const boxW = previewBoxEl.value?.clientWidth || 325;
+  const boxH = previewBoxEl.value?.clientHeight || 250;
 
   const rect = computeRectInCanvas(
     vw,
@@ -246,19 +402,22 @@ const videoPreviewStyle = computed(() => {
   };
 });
 
-// Renderiza el tramo recortado en 9:16 (720x1280 @ 30fps) sin alterar el archivo original
-const processVideo9x16_30fps = async () => {
+// Exporta el tramo [A -> B] en 13:10 (520x400 @ 30fps) con fondo estático
+const processVideo13x10_30fps = async () => {
   const srcVideo = videoEl.value;
   if (!srcVideo || !canProcess.value) return;
 
-  normalizeTrimInputs();
+  await applyTrimChange("start");
+  if (!videoEl.value.paused) {
+    videoEl.value.pause();
+  }
   isPlayingPreview.value = false;
   isProcessing.value = true;
   errorMessage.value = "";
   processedBlob.value = null;
 
-  const targetW = 480;
-  const targetH = 854;
+  const targetW = 520;
+  const targetH = 400;
   const fps = 30;
 
   const canvas = document.createElement("canvas");
@@ -273,7 +432,7 @@ const processVideo9x16_30fps = async () => {
   const stream = canvas.captureStream(fps);
   const recorder = new MediaRecorder(stream, {
     mimeType,
-    videoBitsPerSecond: 1_000_000,
+    videoBitsPerSecond: 950_000,
   });
 
   const chunks = [];
@@ -283,11 +442,7 @@ const processVideo9x16_30fps = async () => {
 
   const wasMuted = srcVideo.muted;
   srcVideo.muted = true;
-  srcVideo.currentTime = Number(trimStart.value);
-
-  await new Promise((resolve) => {
-    srcVideo.onseeked = resolve;
-  });
+  await seekVideoTo(Number(trimStart.value));
 
   const recordingDone = new Promise((resolve) => {
     recorder.onstop = () => {
@@ -301,28 +456,14 @@ const processVideo9x16_30fps = async () => {
   const endSec = Number(trimEnd.value);
 
   const drawFrame = () => {
-    if (
-      srcVideo.paused ||
-      srcVideo.ended ||
-      srcVideo.currentTime >= endSec
-    ) {
+    if (srcVideo.paused || srcVideo.ended || srcVideo.currentTime >= endSec) {
       srcVideo.pause();
       if (recorder.state !== "inactive") recorder.stop();
       return;
     }
 
-    if (bgMode.value === "blur") {
-  // Evita ctx.filter="blur" en tiempo real para no ahogar el CPU
-  ctx.fillStyle = "#0f172a";
-  ctx.fillRect(0, 0, targetW, targetH);
-  ctx.save();
-  ctx.globalAlpha = 0.35;
-  ctx.drawImage(srcVideo, -24, -24, targetW + 48, targetH + 48);
-  ctx.restore();
-} else {
-  ctx.fillStyle = solidBgColor.value;
-  ctx.fillRect(0, 0, targetW, targetH);
-}
+    ctx.fillStyle = solidBgColor.value;
+    ctx.fillRect(0, 0, targetW, targetH);
 
     const rect = computeRectInCanvas(
       srcVideo.videoWidth,
@@ -387,13 +528,16 @@ const handleSaveSign = async () => {
     formData.append("gloss", signForm.value.gloss);
     formData.append("meaning", signForm.value.meaning);
     formData.append("description", signForm.value.description);
-    formData.append("grammatical_category", signForm.value.grammatical_category);
+    formData.append(
+      "grammatical_category",
+      signForm.value.grammatical_category,
+    );
 
     if (processedBlob.value) {
       const ext = processedBlob.value.type.includes("webp") ? "webp" : "webm";
       const videoOut = new File(
         [processedBlob.value],
-        `sign_9x16_${Date.now()}.${ext}`,
+        `sign_13x10_${Date.now()}.${ext}`,
         { type: processedBlob.value.type },
       );
       formData.append("video", videoOut);
@@ -422,11 +566,13 @@ const handleSaveSign = async () => {
 };
 
 const handleCancel = () => {
+  stopCameraStream();
   const returnTo = route.query.returnTo || "/studio/route";
   router.push(returnTo);
 };
 
 onBeforeUnmount(() => {
+  stopCameraStream();
   if (rawVideoUrl.value) URL.revokeObjectURL(rawVideoUrl.value);
   if (signImagePreview.value) URL.revokeObjectURL(signImagePreview.value);
   if (representationImagePreview.value)
@@ -456,25 +602,16 @@ onBeforeUnmount(() => {
   </header>
 
   <main class="w-full overflow-y-auto max-w-2xl mx-auto h-full pb-28">
-    <!-- Editor de Video 9:16 con Reproducción de Tramo en Vivo y Controles Numéricos -->
+    <!-- Captura en Smartphone + Recorte A -> B en 13:10 -->
     <section class="bg-white p-4 space-y-4 border-b-2 border-slate-100">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 class="font-black text-teal-950 text-sm flex items-center gap-2">
           <FontAwesomeIcon :icon="faFilm" class="text-teal-600" />
-          <span>Video de la Seña</span>
+          <span>Video de la Seña (13:10)</span>
         </h2>
 
-        <div class="flex items-center gap-3">
-          <label
-            class="text-xs font-black text-teal-700 flex items-center gap-1.5 cursor-pointer"
-          >
-            <input
-              type="checkbox"
-              v-model="showCropGuides"
-              class="accent-teal-600"
-            />
-            <span>Guías recorte</span>
-          </label>
+        <div class="flex flex-wrap items-center gap-3">
+       
           <label
             class="text-xs font-black text-teal-700 flex items-center gap-1.5 cursor-pointer"
           >
@@ -483,13 +620,121 @@ onBeforeUnmount(() => {
               v-model="showDummyOverlay"
               class="accent-teal-600"
             />
-            <span>Guía persona</span>
+            <span>Guía cabeza/cintura</span>
           </label>
         </div>
       </div>
 
-      <!-- Dropzone en Español -->
+      <!-- Acciones de Grabación Directa en Smartphone -->
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          v-if="!isCameraOpen"
+          type="button"
+          @click="startCamera"
+          class="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-black flex items-center gap-2 cursor-pointer transition-colors"
+        >
+          <FontAwesomeIcon :icon="faVideo" />
+          <span>Grabar con Cámara (13:10)</span>
+        </button>
+
+        <template v-else>
+          <button
+            v-if="!isRecordingCamera"
+            type="button"
+            @click="startRecording"
+            class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black flex items-center gap-2 cursor-pointer transition-colors"
+          >
+            <FontAwesomeIcon :icon="faVideo" />
+            <span>Iniciar Grabación</span>
+          </button>
+
+          <button
+            v-else
+            type="button"
+            @click="stopRecording"
+            class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black flex items-center gap-2 cursor-pointer transition-colors"
+          >
+            <FontAwesomeIcon :icon="faStop" class="text-rose-400" />
+            <span>Detener y Editar Tramo</span>
+          </button>
+
+          <button
+            type="button"
+            @click="switchCamera"
+            class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-black flex items-center gap-1.5 cursor-pointer"
+          >
+            <FontAwesomeIcon :icon="faCameraRotate" />
+            <span>Voltear</span>
+          </button>
+
+          <button
+            type="button"
+            @click="stopCameraStream"
+            class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-black cursor-pointer"
+          >
+            Cerrar cámara
+          </button>
+        </template>
+      </div>
+
+      <!-- Visor de Cámara en Vivo con Guías en Tiempo Real (13:10) -->
+      <div v-if="isCameraOpen" class="space-y-2">
+        <div class="flex justify-center">
+          <div
+            class="relative w-full max-w-sm aspect-[13/10] rounded-2xl overflow-hidden bg-slate-950 border-2 border-teal-500 select-none"
+          >
+            <video
+              ref="cameraVideoEl"
+              autoplay
+              playsinline
+              muted
+              class="w-full h-full object-cover"
+            />
+
+            
+            <!-- Líneas horizontales en tiempo real: Cabeza y Cintura -->
+            <div
+              v-if="showDummyOverlay"
+              class="pointer-events-none absolute inset-0 z-20"
+            >
+              <div
+                class="absolute inset-x-0 top-[4%] border-t-2 border-dashed border-amber-400 flex justify-end pr-2"
+              >
+                <span
+                  class="text-[9px] font-black uppercase text-amber-200 bg-slate-950/80 px-1.5 rounded"
+                >
+                  Cabeza
+                </span>
+              </div>
+
+              <div
+                class="absolute inset-x-0 top-[99.8%] border-t-2 border-dashed border-teal-400 flex justify-end pr-2"
+              >
+                <span
+                  class="text-[9px] absolute bottom-full font-black uppercase text-teal-200 bg-slate-950/80 px-1.5 rounded"
+                >
+                  Cintura
+                </span>
+              </div>
+            </div>
+
+            <span
+              v-if="isRecordingCamera"
+              class="absolute top-2.5 left-2.5 z-20 px-2.5 py-1 rounded-full bg-rose-600 text-white text-[10px] font-black uppercase tracking-wider"
+            >
+              Grabando...
+            </span>
+          </div>
+        </div>
+        <p class="text-[11px] font-bold text-center text-slate-500">
+          Coloca el teléfono en horizontal y alinea cabeza y cintura entre las
+          líneas guía.
+        </p>
+      </div>
+
+      <!-- Dropzone alternativo si ya tienes un video grabado -->
       <div
+        v-if="!isCameraOpen"
         @dragover.prevent="isDraggingVideo = true"
         @dragleave.prevent="isDraggingVideo = false"
         @drop="onVideoDrop"
@@ -517,30 +762,25 @@ onBeforeUnmount(() => {
           <p class="text-xs font-black text-teal-950">
             {{
               rawVideoName
-                ? `Video cargado: ${rawVideoName}`
-                : "Arrastra un video aquí o toca para seleccionar"
+                ? `Video listo para recortar: ${rawVideoName}`
+                : "O selecciona / arrastra un video ya grabado"
             }}
           </p>
           <p class="text-[11px] font-bold text-slate-500">
-            Admite videos horizontales o verticales • El archivo original no se
-            altera hasta generar el clip
+            Exportación ligera 520x400 (13:10) a 30fps • Enfocado en recortar
+            inicio y fin
           </p>
         </div>
       </div>
 
-      <!-- Vista Previa Real en 9:16 + Timeline Reproducible del Tramo -->
-      <div v-if="rawVideoUrl" class="space-y-3">
+      <!-- Vista Previa 13:10 + Recorte de Inicio (A) y Fin (B) -->
+      <div v-if="rawVideoUrl && !isCameraOpen" class="space-y-3">
         <div class="flex justify-center">
           <div
             ref="previewBoxEl"
-            class="relative w-64 sm:w-72 aspect-[9/16] rounded-2xl overflow-hidden bg-slate-900 border-2 border-slate-300 select-none shrink-0"
+            class="relative w-full max-w-sm aspect-[13/10] rounded-2xl overflow-hidden border-2 border-slate-300 select-none shrink-0"
+            :style="{ backgroundColor: solidBgColor }"
           >
-            <div
-              v-if="bgMode === 'solid'"
-              class="absolute inset-0"
-              :style="{ backgroundColor: solidBgColor }"
-            />
-
             <video
               ref="videoEl"
               :src="rawVideoUrl"
@@ -553,81 +793,41 @@ onBeforeUnmount(() => {
               class="transition-none"
             />
 
-            <!-- Guías de Recorte -->
-            <div
-              v-if="showCropGuides"
-              class="pointer-events-none absolute inset-0 flex justify-between z-10"
-            >
-              <div
-                class="w-[10%] h-full bg-slate-950/65 border-r border-dashed border-amber-300/80 flex items-center justify-center"
-              >
-                <span
-                  class="-rotate-90 text-[8px] font-black tracking-widest text-amber-200 uppercase whitespace-nowrap"
-                >
-                  Recorte
-                </span>
-              </div>
+           
 
-              <div class="relative flex-1 h-full">
-                <div
-                  class="absolute inset-y-0 left-1/3 border-l border-white/15"
-                />
-                <div
-                  class="absolute inset-y-0 right-1/3 border-r border-white/15"
-                />
-                <div
-                  class="absolute inset-x-0 top-1/2 border-t border-white/15"
-                />
-
-                <span
-                  class="absolute top-2 left-2 w-3.5 h-3.5 border-t-2 border-l-2 border-teal-300"
-                />
-                <span
-                  class="absolute top-2 right-2 w-3.5 h-3.5 border-t-2 border-r-2 border-teal-300"
-                />
-                <span
-                  class="absolute bottom-2 left-2 w-3.5 h-3.5 border-b-2 border-l-2 border-teal-300"
-                />
-                <span
-                  class="absolute bottom-2 right-2 w-3.5 h-3.5 border-b-2 border-r-2 border-teal-300"
-                />
-              </div>
-
-              <div
-                class="w-[10%] h-full bg-slate-950/65 border-l border-dashed border-amber-300/80 flex items-center justify-center"
-              >
-                <span
-                  class="rotate-90 text-[8px] font-black tracking-widest text-amber-200 uppercase whitespace-nowrap"
-                >
-                  Recorte
-                </span>
-              </div>
-            </div>
-
-            <!-- Guía Dummy Homogénea -->
+            <!-- Líneas horizontales: Cabeza y Cintura -->
             <div
               v-if="showDummyOverlay"
-              class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center z-10"
+              class="pointer-events-none absolute inset-0 z-20"
             >
               <div
-                class="w-[26%] aspect-square rounded-full border-2 border-teal-300/90 bg-teal-400/10 flex items-center justify-center text-[9px] font-black text-teal-200 uppercase"
+                class="absolute inset-x-0 top-[4%] border-t-2 border-dashed border-amber-400 flex justify-end pr-2"
               >
-                Cabeza
+                <span
+                  class="text-[9px] font-black uppercase text-amber-200 bg-slate-950/80 px-1.5 rounded"
+                >
+                  Cabeza
+                </span>
               </div>
+
               <div
-                class="w-[62%] h-[28%] mt-1.5 rounded-t-3xl border-2 border-b-0 border-teal-300/90 bg-teal-400/10 flex items-end justify-center pb-2 text-[9px] font-black text-teal-200 uppercase"
+                class="absolute inset-x-0 top-[99.8%] border-t-2 border-dashed border-teal-400 flex justify-end pr-2"
               >
-                Torso / Señas
+                <span
+                  class="text-[9px] absolute bottom-full font-black uppercase text-teal-200 bg-slate-950/80 px-1.5 rounded"
+                >
+                  Cintura
+                </span>
               </div>
             </div>
           </div>
         </div>
 
-        <!-- Barra de Reproducción del Tramo en Vivo -->
+        <!-- Barra de Reproducción del Tramo A -> B -->
         <div
           class="p-3 rounded-2xl bg-slate-900 text-white space-y-2 border-2 border-slate-700"
         >
-          <div class="flex items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
               @click="togglePlayTrimmedRange"
@@ -637,7 +837,7 @@ onBeforeUnmount(() => {
                 :icon="isPlayingPreview ? faPause : faPlay"
               />
               <span>{{
-                isPlayingPreview ? "Pausar tramo" : "Reproducir tramo"
+                isPlayingPreview ? "Pausar tramo" : "Reproducir"
               }}</span>
             </button>
 
@@ -650,11 +850,13 @@ onBeforeUnmount(() => {
                 class="accent-teal-400"
               />
               <FontAwesomeIcon :icon="faRotateRight" class="text-teal-400" />
-              <span>Repetir tramo</span>
+              <span>Repetir</span>
             </label>
 
             <span class="text-[11px] font-mono font-bold text-teal-300">
-              {{ currentPlayTime.toFixed(1) }}s / {{ duration.toFixed(1) }}s
+              {{ currentPlayTime.toFixed(2) }}s /
+              {{ Number(trimEnd).toFixed(2) }}s (Total:
+              {{ duration.toFixed(2) }}s)
             </span>
           </div>
 
@@ -671,14 +873,17 @@ onBeforeUnmount(() => {
           <div
             class="flex items-center justify-between text-[11px] font-bold text-slate-400"
           >
-            <span>Tramo activo: {{ trimStart }}s → {{ trimEnd }}s</span>
-            <span class="text-teal-300">Duración clip: {{ clipDuration }}s</span>
+            <span>
+              Inicio: {{ Number(trimStart).toFixed(2) }}s → Fin:
+              {{ Number(trimEnd).toFixed(2) }}s
+            </span>
+            <span class="text-teal-300">Clip: {{ clipDuration }}s</span>
           </div>
         </div>
 
-        <!-- Controles: Recorte Temporal + Encuadre con Sliders e Inputs Numéricos -->
+        <!-- Controles: Recorte de Inicio y Fin + Ajuste Fino Opcional -->
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-          <!-- Recorte de Tiempo (Slider + Input Numérico) -->
+          <!-- Recorte de Tiempo (A y B) -->
           <div
             class="p-3.5 rounded-2xl bg-slate-50 border-2 border-slate-200 space-y-3"
           >
@@ -687,14 +892,14 @@ onBeforeUnmount(() => {
                 class="text-xs font-black text-teal-950 flex items-center gap-1.5"
               >
                 <FontAwesomeIcon :icon="faCrop" class="text-teal-600" />
-                <span>Recorte de Tiempo</span>
+                <span>Recortar Inicio y Fin</span>
               </p>
               <span class="text-[11px] font-black text-teal-700"
                 >{{ clipDuration }}s</span
               >
             </div>
 
-            <!-- Inicio (s) -->
+            <!-- Inicio A -->
             <div class="space-y-1">
               <div class="flex items-center justify-between gap-2">
                 <label class="text-[11px] font-bold text-slate-600"
@@ -706,7 +911,8 @@ onBeforeUnmount(() => {
                   min="0"
                   :max="duration || 9999"
                   v-model.number="trimStart"
-                  @change="normalizeTrimInputs"
+                  @input="applyTrimChange('start')"
+                  @change="applyTrimChange('start')"
                   class="w-20 px-2 py-1 rounded-lg border border-slate-300 bg-white text-xs font-black text-slate-800 text-right focus:border-teal-600 focus:outline-none"
                 />
               </div>
@@ -716,12 +922,12 @@ onBeforeUnmount(() => {
                 :max="duration || 0"
                 step="0.05"
                 v-model.number="trimStart"
-                @change="normalizeTrimInputs"
+                @input="applyTrimChange('start')"
                 class="w-full accent-teal-600"
               />
             </div>
 
-            <!-- Fin (s) -->
+            <!-- Fin B -->
             <div class="space-y-1">
               <div class="flex items-center justify-between gap-2">
                 <label class="text-[11px] font-bold text-slate-600"
@@ -733,7 +939,8 @@ onBeforeUnmount(() => {
                   min="0"
                   :max="duration || 9999"
                   v-model.number="trimEnd"
-                  @change="normalizeTrimInputs"
+                  @input="applyTrimChange('end')"
+                  @change="applyTrimChange('end')"
                   class="w-20 px-2 py-1 rounded-lg border border-slate-300 bg-white text-xs font-black text-slate-800 text-right focus:border-teal-600 focus:outline-none"
                 />
               </div>
@@ -743,51 +950,51 @@ onBeforeUnmount(() => {
                 :max="duration || 0"
                 step="0.05"
                 v-model.number="trimEnd"
-                @change="normalizeTrimInputs"
+                @input="applyTrimChange('end')"
                 class="w-full accent-teal-600"
               />
             </div>
           </div>
 
-          <!-- Encuadre Homogéneo (Sliders + Inputs Numéricos con libertad) -->
+          <!-- Ajuste Fino Opcional (13:10) -->
           <div
             class="p-3.5 rounded-2xl bg-slate-50 border-2 border-slate-200 space-y-2.5"
           >
             <div class="flex items-center justify-between">
-              <p class="text-xs font-black text-teal-950">Encuadre (9:16)</p>
+              <p class="text-xs font-black text-teal-950">
+                Ajuste Encuadre (13:10)
+              </p>
               <button
                 type="button"
                 @click="resetFraming"
                 class="text-[11px] font-black text-teal-700 hover:underline cursor-pointer"
               >
-                Centrar
+                Restablecer
               </button>
             </div>
 
-            <!-- Zoom -->
             <div class="space-y-1">
               <div class="flex items-center justify-between gap-2">
                 <span class="text-[11px] font-bold text-slate-600">Zoom</span>
                 <input
                   type="number"
                   step="0.05"
-                  min="0.2"
-                  max="5"
+                  min="0.5"
+                  max="3"
                   v-model.number="zoom"
                   class="w-20 px-2 py-1 rounded-lg border border-slate-300 bg-white text-xs font-black text-slate-800 text-right focus:border-teal-600 focus:outline-none"
                 />
               </div>
               <input
                 type="range"
-                min="0.4"
-                max="3"
+                min="0.8"
+                max="2.5"
                 step="0.05"
                 v-model.number="zoom"
                 class="w-full accent-teal-600"
               />
             </div>
 
-            <!-- Posición X -->
             <div class="space-y-1">
               <div class="flex items-center justify-between gap-2">
                 <span class="text-[11px] font-bold text-slate-600"
@@ -796,23 +1003,22 @@ onBeforeUnmount(() => {
                 <input
                   type="number"
                   step="1"
-                  min="-200"
-                  max="200"
+                  min="-100"
+                  max="100"
                   v-model.number="offsetX"
                   class="w-20 px-2 py-1 rounded-lg border border-slate-300 bg-white text-xs font-black text-slate-800 text-right focus:border-teal-600 focus:outline-none"
                 />
               </div>
               <input
                 type="range"
-                min="-100"
-                max="100"
+                min="-50"
+                max="50"
                 step="1"
                 v-model.number="offsetX"
                 class="w-full accent-teal-600"
               />
             </div>
 
-            <!-- Posición Y -->
             <div class="space-y-1">
               <div class="flex items-center justify-between gap-2">
                 <span class="text-[11px] font-bold text-slate-600"
@@ -821,36 +1027,33 @@ onBeforeUnmount(() => {
                 <input
                   type="number"
                   step="1"
-                  min="-200"
-                  max="200"
+                  min="-100"
+                  max="100"
                   v-model.number="offsetY"
                   class="w-20 px-2 py-1 rounded-lg border border-slate-300 bg-white text-xs font-black text-slate-800 text-right focus:border-teal-600 focus:outline-none"
                 />
               </div>
               <input
                 type="range"
-                min="-100"
-                max="100"
+                min="-50"
+                max="50"
                 step="1"
                 v-model.number="offsetY"
                 class="w-full accent-teal-600"
               />
             </div>
 
-            <div class="flex items-center gap-2 pt-0.5">
-              <select
-                v-model="bgMode"
-                class="text-xs font-bold rounded-xl border border-slate-300 px-2 py-1 bg-white flex-1"
+            <div class="flex items-center justify-between gap-2 pt-0.5">
+              <span class="text-[11px] font-bold text-slate-600"
+                >Fondo estático</span
               >
-                <option value="blur">Borde desenfocado</option>
-                <option value="solid">Borde color sólido</option>
+              <select
+                v-model="bgTone"
+                class="text-xs font-bold rounded-xl border border-slate-300 px-2.5 py-1 bg-white"
+              >
+                <option value="black">Negro</option>
+                <option value="white">Blanco</option>
               </select>
-              <input
-                v-if="bgMode === 'solid'"
-                type="color"
-                v-model="solidBgColor"
-                class="w-8 h-7 rounded cursor-pointer"
-              />
             </div>
           </div>
         </div>
@@ -860,12 +1063,10 @@ onBeforeUnmount(() => {
           variant="studio"
           class="w-full"
           :disabled="!canProcess || isProcessing"
-          @click="processVideo9x16_30fps"
+          @click="processVideo13x10_30fps"
         >
           {{
-            isProcessing
-              ? "Generando clip..."
-              : "Generar Clip"
+            isProcessing ? "Generando clip 13:10..." : "Generar Clip (13:10)"
           }}
         </Button>
 
@@ -873,7 +1074,7 @@ onBeforeUnmount(() => {
           v-if="processedBlob"
           class="text-xs font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-xl"
         >
-          Clip generado ({{
+          Clip 13:10 generado ({{
             (processedBlob.size / (1024 * 1024)).toFixed(2)
           }}
           MB) listo para guardar.

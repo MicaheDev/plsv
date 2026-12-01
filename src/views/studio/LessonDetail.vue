@@ -839,7 +839,7 @@ const deleteChallenge = async () => {
 
           <div v-if="isPreviewPlaying" class="flex flex-col items-center gap-2">
             <div
-              class="relative w-48 aspect-[9/16] rounded-2xl overflow-hidden bg-slate-900 border-2 border-teal-500"
+            class="relative w-64 sm:w-72 aspect-[4/5] rounded-2xl overflow-hidden border-2 border-slate-300 select-none shrink-0"
             >
               <video
                 v-if="activePreviewVideoUrl"
@@ -849,7 +849,7 @@ const deleteChallenge = async () => {
                 autoplay
                 playsinline
                 @ended="onPreviewVideoEnded"
-                class="w-full h-full object-cover"
+                class="w-full h-full aspect-[4/5] object-cover"
               />
               <div
                 v-else
