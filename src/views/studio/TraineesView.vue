@@ -1,6 +1,5 @@
 <script setup>
 import { ref, onMounted } from "vue";
-import { useRouter } from "vue-router";
 import Button from "@/components/Button.vue";
 import Input from "@/components/Input.vue";
 import BottomSheet from "@/components/BottomSheet.vue";
@@ -10,12 +9,10 @@ import {
   faPen,
   faTrash,
   faCopy,
-  faLock,
+  faIdCard,
   faCheck,
 } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
-
-const router = useRouter();
 
 // Estados
 const students = ref([]);
@@ -23,22 +20,25 @@ const isLoading = ref(false);
 const errorMessage = ref("");
 const isModalOpen = ref(false);
 const editingStudentId = ref(null);
+const copied = ref(false);
+
+// Limpia la cédula dejando solo dígitos (ej: "V-12.345.678" -> "12345678")
+const sanitizeCedula = (val = "") => String(val).replace(/\D/g, "").trim();
 
 // Formulario reactivo exclusivo para Estudiantes (Trainee)
 const form = ref({
   fullName: "",
-  username: "",
-  email: "",
-  password: "",
-  passwordConfirm: "",
-  role: "TRAINEE", // Siempre TRAINEE en esta vista
+  document_id: "",
+  role: "TRAINEE",
   must_change_password: true,
 });
 
 const copyCredentials = async () => {
+  const cedulaClean = sanitizeCedula(form.value.document_id);
+  if (!cedulaClean) return;
+
   try {
-    const textToCopy = `${form.value.password}`;
-    await navigator.clipboard.writeText(textToCopy);
+    await navigator.clipboard.writeText(cedulaClean);
     copied.value = true;
     setTimeout(() => {
       copied.value = false;
@@ -52,7 +52,6 @@ const copyCredentials = async () => {
 const fetchStudents = async () => {
   try {
     isLoading.value = true;
-    // Filtramos para ver principalmente a los aprendices, o todos según prefieras
     const records = await pb.collection("users").getFullList({
       filter: 'role = "TRAINEE"',
       sort: "-created",
@@ -67,15 +66,19 @@ const fetchStudents = async () => {
 };
 
 // Función para generar y descargar el CSV con las credenciales
-const downloadCredentialsCSV = (fullName, username, password) => {
-  // Cabeceras y fila con BOM (\uFEFF) para que Excel reconozca tildes y ñ correctamente
-  const headers = ["Nombre Completo", "Usuario", "Contraseña Provisional", "Fecha de Creación"];
+const downloadCredentialsCSV = (fullName, cedula) => {
+  const headers = [
+    "Nombre Completo",
+    "Cédula / Usuario Inicial",
+    "Contraseña Inicial",
+    "Fecha de Creación",
+  ];
   const dateStr = new Date().toLocaleDateString("es-VE");
   const row = [
     `"${fullName.replace(/"/g, '""')}"`,
-    `"${username}"`,
-    `"${password}"`,
-    `"${dateStr}"`
+    `"${cedula}"`,
+    `"${cedula}"`,
+    `"${dateStr}"`,
   ];
 
   const csvContent = "\uFEFF" + headers.join(",") + "\n" + row.join(",");
@@ -84,7 +87,7 @@ const downloadCredentialsCSV = (fullName, username, password) => {
 
   const link = document.createElement("a");
   link.href = url;
-  link.setAttribute("download", `credenciales_${username}.csv`);
+  link.setAttribute("download", `credenciales_${cedula}.csv`);
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
@@ -95,30 +98,17 @@ onMounted(() => {
   fetchStudents();
 });
 
-// Autogenerar nombre de usuario basado en el nombre completo (ej: "Jose Perez" -> "joseperez")
-const handleFullNameInput = (val) => {
-  form.value.fullName = val;
-  if (!editingStudentId.value) {
-    form.value.username = val
-      .toLowerCase()
-      .trim()
-      .replace(/\s+/g, "")
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "");
-  }
+const handleCedulaInput = (val) => {
+  form.value.document_id = sanitizeCedula(val);
 };
 
 // Abrir modal para Crear Estudiante
 const openCreateModal = () => {
   editingStudentId.value = null;
-  const tempPassword = Math.random().toString(36).slice(-8) + "Ab1!";
-
+  copied.value = false;
   form.value = {
     fullName: "",
-    username: "",
-    email: "",
-    password: tempPassword,
-    passwordConfirm: tempPassword,
+    document_id: "",
     role: "TRAINEE",
     must_change_password: true,
   };
@@ -129,12 +119,10 @@ const openCreateModal = () => {
 // Abrir modal para Editar Estudiante
 const openEditModal = (student) => {
   editingStudentId.value = student.id;
+  copied.value = false;
   form.value = {
     fullName: student.fullName || "",
-    username: student.username || "",
-    email: student.email || "",
-    password: "",
-    passwordConfirm: "",
+    document_id: sanitizeCedula(student.document_id || student.username || ""),
     role: "TRAINEE",
     must_change_password: student.must_change_password ?? false,
   };
@@ -147,53 +135,46 @@ const handleSaveStudent = async () => {
   isLoading.value = true;
   errorMessage.value = "";
 
+  const fullName = form.value.fullName.trim();
+  const documentId = sanitizeCedula(form.value.document_id);
+
+  if (fullName.length < 3) {
+    errorMessage.value = "Ingresa el nombre completo del aprendiz.";
+    isLoading.value = false;
+    return;
+  }
+
+  if (documentId.length < 6) {
+    errorMessage.value =
+      "Ingresa una cédula válida (mínimo 6 dígitos numéricos).";
+    isLoading.value = false;
+    return;
+  }
+
   try {
     if (editingStudentId.value) {
-      // Actualizar aprendiz existente
-      const payload = {
-        fullName: form.value.fullName,
-        username: form.value.username,
-        email: form.value.email,
+      // Actualiza nombre y cédula sin sobrescribir el username elegido por el aprendiz
+      await pb.collection("users").update(editingStudentId.value, {
+        fullName,
+        document_id: documentId,
         role: "TRAINEE",
         must_change_password: form.value.must_change_password,
-      };
-
-      if (form.value.password) {
-        if (form.value.password !== form.value.passwordConfirm) {
-          errorMessage.value = "Las contraseñas no coinciden.";
-          isLoading.value = false;
-          return;
-        }
-        payload.password = form.value.password;
-        payload.passwordConfirm = form.value.passwordConfirm;
-      }
-
-      await pb.collection("users").update(editingStudentId.value, payload);
+      });
     } else {
-      // Crear nuevo aprendiz con credenciales temporales
-      if (form.value.password !== form.value.passwordConfirm) {
-        errorMessage.value = "Las contraseñas no coinciden.";
-        isLoading.value = false;
-        return;
-      }
-
+      // Crea el aprendiz con document_id, username y password iguales a la cédula
       await pb.collection("users").create({
-        fullName: form.value.fullName,
-        username: form.value.username,
-        email: form.value.email || `${form.value.username}@intranet.local`,
-        password: form.value.password,
-        passwordConfirm: form.value.passwordConfirm,
+        fullName,
+        document_id: documentId,
+        username: documentId,
+        email: `v${documentId}@aprendiz.local`,
+        password: documentId,
+        passwordConfirm: documentId,
         role: "TRAINEE",
-        must_change_password: true, // Obliga a cambiar en el primer login
-        emailVisibility: true,
+        must_change_password: true,
+        emailVisibility: false,
       });
 
-      // Descarga automática del comprobante CSV
-      downloadCredentialsCSV(
-        form.value.fullName,
-        form.value.username,
-        form.value.password
-      );
+      downloadCredentialsCSV(fullName, documentId);
     }
 
     isModalOpen.value = false;
@@ -202,10 +183,15 @@ const handleSaveStudent = async () => {
     console.error("Error al guardar estudiante:", error);
     const fieldErrors = error?.response?.data || error?.data || {};
 
-    if (fieldErrors.username?.code === "validation_not_unique") {
-      errorMessage.value = `El nombre de usuario "@${form.value.username}" ya está en uso. Agrega un número o inicial para diferenciarlo.`;
-    } else if (fieldErrors.email?.code === "validation_not_unique") {
-      errorMessage.value = "Ese correo electrónico ya se encuentra registrado.";
+    if (
+      fieldErrors.document_id?.code === "validation_not_unique" ||
+      fieldErrors.username?.code === "validation_not_unique" ||
+      fieldErrors.email?.code === "validation_not_unique"
+    ) {
+      errorMessage.value = `Ya existe un aprendiz registrado con la cédula "${documentId}".`;
+    } else if (fieldErrors.password) {
+      errorMessage.value =
+        "La cédula no cumple con la longitud mínima de contraseña configurada en PocketBase.";
     } else {
       errorMessage.value = error?.message || "Error al procesar la operación.";
     }
@@ -250,7 +236,7 @@ function getRole(role_name) {
       <div>
         <span
           class="text-[10px] font-black text-teal-600 uppercase tracking-wider"
-          >Adminitrar</span
+          >Administrar</span
         >
         <h1
           class="font-black text-sm text-teal-950 truncate max-w-[200px] sm:max-w-md"
@@ -271,6 +257,7 @@ function getRole(role_name) {
         <FontAwesomeIcon :icon="faPlus" />
       </Button>
     </div>
+
     <div
       v-for="student in students"
       :key="student.id"
@@ -289,9 +276,9 @@ function getRole(role_name) {
           <span
             v-if="student.must_change_password"
             class="text-[10px] font-black bg-amber-100 text-amber-800 border border-amber-300 px-2 py-0.5 rounded-full shrink-0"
-            title="Debe cambiar contraseña y usuario en su primer inicio de sesión"
+            title="Debe cambiar usuario y contraseña en su primer inicio de sesión"
           >
-            Credenciales Temporales
+            Pendiente Primer Ingreso
           </span>
         </div>
 
@@ -299,17 +286,22 @@ function getRole(role_name) {
           class="flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-2 text-xs font-bold text-slate-500"
         >
           <span class="truncate">
+            Cédula:
+            <span class="text-teal-700 font-black">{{
+              student.document_id || "Sin cédula"
+            }}</span>
+          </span>
+          <span class="hidden sm:inline text-slate-300">|</span>
+          <span class="truncate">
             Usuario:
-            <span class="text-teal-700 font-black"
+            <span class="text-slate-700 font-black"
               >@{{ student.username }}</span
             >
           </span>
-          <span class="hidden sm:inline text-slate-300">|</span>
-          <span class="truncate"> Email: {{ student.email || "N/A" }} </span>
         </div>
       </div>
 
-      <!-- Acciones: ancho completo en móvil para toque cómodo, compacto en desktop -->
+      <!-- Acciones -->
       <div
         class="flex items-center justify-end gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-200/80 shrink-0"
       >
@@ -348,8 +340,7 @@ function getRole(role_name) {
     <form @submit.prevent="handleSaveStudent" class="space-y-4">
       <Input
         type="text"
-        :model-value="form.fullName"
-        @update:model-value="handleFullNameInput"
+        v-model="form.fullName"
         minlength="3"
         required
         variant="studio"
@@ -360,47 +351,54 @@ function getRole(role_name) {
 
       <Input
         type="text"
-        v-model="form.username"
-        minlength="3"
+        inputmode="numeric"
+        :model-value="form.document_id"
+        @update:model-value="handleCedulaInput"
+        minlength="6"
         required
         variant="studio"
-        placeholder="joseperez"
-        autocomplete="username"
+        placeholder="12345678"
+        autocomplete="off"
       >
-        Nombre de usuario (Autogenerado)
+        Cédula de identidad
       </Input>
 
-      <!-- Bloque de Contraseña Provisional -->
+      <!-- Vista previa de credenciales -->
       <div
-  v-if="!editingStudentId"
-  class="p-4 rounded-2xl bg-teal-50/70 border-2 border-teal-200 flex items-center justify-between gap-3"
->
-  <div class="flex items-center gap-2.5 min-w-0">
-    <div class="w-9 h-9 rounded-xl bg-teal-600 text-white flex items-center justify-center shrink-0">
-      <FontAwesomeIcon :icon="faLock" class="text-sm" />
-    </div>
-    <div class="min-w-0">
-      <p class="text-xs font-black text-teal-950">Contraseña temporal generada</p>
-      <p class="text-[11px] font-bold text-slate-500 truncate">
-        Oculta por seguridad • Se pedirá cambio al entrar
-      </p>
-    </div>
-  </div>
+        v-if="!editingStudentId"
+        class="p-4 rounded-2xl bg-teal-50/70 border-2 border-teal-200 flex items-center justify-between gap-3"
+      >
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div
+            class="w-9 h-9 rounded-xl bg-teal-600 text-white flex items-center justify-center shrink-0"
+          >
+            <FontAwesomeIcon :icon="faIdCard" class="text-sm" />
+          </div>
+          <div class="min-w-0">
+            <p class="text-xs font-black text-teal-950 truncate">
+              Usuario y clave inicial: {{ form.document_id || "—" }}
+            </p>
+            <p class="text-[11px] font-bold text-slate-500 truncate">
+              Al entrar por primera vez cambiará su usuario y contraseña
+            </p>
+          </div>
+        </div>
 
-  <button
-    type="button"
-    @click="copyCredentials"
-    :class="[
-      'px-3.5 py-2 rounded-xl text-xs font-black border-2 flex items-center gap-1.5 shrink-0 transition-all cursor-pointer active:scale-95',
-      copied
-        ? 'bg-emerald-500 text-white border-emerald-600'
-        : 'bg-white text-teal-800 border-teal-300 hover:border-teal-600'
-    ]"
-  >
-    <FontAwesomeIcon :icon="copied ? faCheck : faCopy" />
-    <span>{{ copied ? "Copiado" : "Copiar" }}</span>
-  </button>
-</div>
+        <button
+          type="button"
+          :disabled="!form.document_id"
+          @click="copyCredentials"
+          :class="[
+            'px-3.5 py-2 rounded-xl text-xs font-black border-2 flex items-center gap-1.5 shrink-0 transition-all cursor-pointer active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed',
+            copied
+              ? 'bg-emerald-500 text-white border-emerald-600'
+              : 'bg-white text-teal-800 border-teal-300 hover:border-teal-600',
+          ]"
+        >
+          <FontAwesomeIcon :icon="copied ? faCheck : faCopy" />
+          <span>{{ copied ? "Copiado" : "Copiar" }}</span>
+        </button>
+      </div>
 
       <div
         v-if="errorMessage"
