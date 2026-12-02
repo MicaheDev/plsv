@@ -1,32 +1,31 @@
 export const emotionOptions = [
-  { label: "Neutral", value: "NEUTRAL" },
-  { label: "Feliz", value: "HAPPY" },
-  { label: "Triste", value: "SAD" },
-  { label: "Enojado", value: "ANGRY" },
-  { label: "Sorprendido", value: "SURPRISE" },
-  { label: "Miedo", value: "FEAR" },
-  { label: "Disgusto", value: "DISGUST" },
-  { label: "Emocionado", value: "EXCITED" },
-  { label: "Amor", value: "LOVE" },
-  { label: "Orgulloso", value: "PROUD" },
-  { label: "Agradecido", value: "THANKFUL" },
-  { label: "Esperanzado", value: "HOPEFUL" },
-  { label: "Interesado", value: "INTERESTED" },
-  { label: "Cansado", value: "TIRED" },
-  { label: "Aburrido", value: "BORED" },
-  { label: "Confundido", value: "CONFUSED" },
-  { label: "Ansioso", value: "ANXIOUS" },
-  { label: "Frustrado", value: "FRUSTRATED" },
-  { label: "Tímido", value: "SHY" },
-  { label: "Culpable", value: "GUILTY" },
-  { label: "Calmado", value: "CALM" },
-  { label: "Serio", value: "SERIOUS" },
-  { label: "Pensativo", value: "THOUGHFUL" },
+  { label: "😐 Neutral", value: "NEUTRAL" },
+  { label: "😊 Feliz", value: "HAPPY" },
+  { label: "😢 Triste", value: "SAD" },
+  { label: "😠 Enojado", value: "ANGRY" },
+  { label: "😲 Sorprendido", value: "SURPRISE" },
+  { label: "😨 Miedo", value: "FEAR" },
+  { label: "🤢 Disgusto", value: "DISGUST" },
+  { label: "🤩 Emocionado", value: "EXCITED" },
+  { label: "😍 Amor", value: "LOVE" },
+  { label: "😌 Orgulloso", value: "PROUD" },
+  { label: "🙏 Agradecido", value: "THANKFUL" },
+  { label: "🤞 Esperanzado", value: "HOPEFUL" },
+  { label: "🧐 Interesado", value: "INTERESTED" },
+  { label: "😴 Cansado", value: "TIRED" },
+  { label: "🥱 Aburrido", value: "BORED" },
+  { label: "😕 Confundido", value: "CONFUSED" },
+  { label: "😰 Ansioso", value: "ANXIOUS" },
+  { label: "😤 Frustrado", value: "FRUSTRATED" },
+  { label: "😳 Tímido", value: "SHY" },
+  { label: "😔 Culpable", value: "GUILTY" },
+  { label: "😇 Calmado", value: "CALM" },
+  { label: "😑 Serio", value: "SERIOUS" },
+  { label: "🤔 Pensativo", value: "THOUGHFUL" },
 ];
 
 export const getEmotionLabel = (value) =>
-  emotionOptions.find(o => o.value === value)?.label ?? value;
-
+  emotionOptions.find((o) => o.value === value)?.label ?? value;
 
 export const categoryOptions = [
   { label: "Sustantivo", value: "NOUN" },
@@ -44,8 +43,11 @@ export const categoryOptions = [
   { label: "Otro", value: "OTHER" },
 ];
 
+export const getCategoryOption = (value) =>
+  categoryOptions.find((o) => o.value === value)?.label ?? value;
+
 export const categoryLabelMap = Object.fromEntries(
-  categoryOptions.map(({ value, label }) => [value, label])
+  categoryOptions.map(({ value, label }) => [value, label]),
 );
 
 const challengeTypeOptions = [
@@ -57,4 +59,4 @@ const challengeTypeOptions = [
 ];
 
 export const getChallengeType = (value) =>
-  challengeTypeOptions.find(o => o.value === value)?.label ?? value;
+  challengeTypeOptions.find((o) => o.value === value)?.label ?? value;

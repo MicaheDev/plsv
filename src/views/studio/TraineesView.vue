@@ -230,7 +230,7 @@ function getRole(role_name) {
 <template>
   <!-- Header del Panel -->
   <header
-    class="w-full max-w-2xl mx-auto px-6 flex items-center justify-between border-b border-slate-200 h-16 bg-white sticky top-0"
+    class="w-full border-b-2 max-w-2xl mx-auto flex justify-between px-4 py-4 max-lg:py-0 border-gray-300 h-15 flex items-center max-lg:shrink-0 max-lg:w-full max-lg:bg-white"
   >
     <div class="flex items-center gap-3">
       <div>
@@ -249,7 +249,7 @@ function getRole(role_name) {
 
   <!-- Lista de Estudiantes -->
   <div
-    class="w-full flex px-4 gap-4 flex-col overflow-y-auto max-w-2xl mx-auto h-full pb-24"
+    class="w-full flex px-4 gap-4 pt-4 flex-col overflow-y-auto max-w-2xl mx-auto h-full pb-24"
   >
     <div class="flex py-2 items-center justify-between">
       <h2 class="font-black text-teal-950">Lista de Aprendices</h2>

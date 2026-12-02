@@ -3,6 +3,7 @@ import { authGuard } from "./guards/authGuard";
 import OnboardingLayout from "@/layouts/OnboardingLayout.vue";
 import DashboardLayout from "@/layouts/DashboardLayout.vue";
 import StudioLayout from "@/layouts/StudioLayout.vue";
+import LessonLayout from "@/layouts/LessonLayout.vue";
 
 const routes = [
   {
@@ -61,9 +62,15 @@ const routes = [
     ],
   },
   {
-    path: "/learning/lesson/:id",
-    name: "Lessson",
-    component: () => import("@/views/LessonView.vue"),
+    path: "/",
+    meta: { layout: LessonLayout, requiresAuth: true },
+    children: [
+      {
+        path: "/learning/lesson/:id",
+        name: "Lessson",
+        component: () => import("@/views/LessonView.vue"),
+      },
+    ],
   },
   {
     path: "/",

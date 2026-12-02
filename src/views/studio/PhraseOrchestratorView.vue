@@ -180,9 +180,8 @@ const handleCancel = () => {
 </script>
 
 <template>
-  <header
-    class="w-full max-w-2xl mx-auto px-4 sm:px-6 flex items-center justify-between border-b border-slate-200 h-16 bg-white sticky top-0 z-20"
-  >
+  <header class="w-full max-w-2xl mx-auto flex justify-between px-4 py-4 max-lg:py-0 border-gray-300 h-15 flex items-center max-lg:shrink-0 max-lg:w-full max-lg:bg-white">
+
     <div class="flex items-center gap-3">
       <button
         type="button"
@@ -227,9 +226,9 @@ const handleCancel = () => {
       </div>
 
       <div v-if="isPlaying" class="flex flex-col items-center gap-2 pt-1">
-        <div
-          class="relative w-52 aspect-[9/16] rounded-2xl overflow-hidden bg-slate-900 border-2 border-teal-500"
-        >
+   <div
+            class="relative w-full max-w-sm aspect-[13/10] rounded-2xl overflow-hidden bg-slate-950 border-2 border-teal-500 select-none"
+          >
           <video
             v-if="activeVideoUrl"
             ref="playerEl"

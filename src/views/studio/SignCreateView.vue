@@ -22,7 +22,7 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 
-import { categoryOptions } from "@/utilities/selects";
+import { categoryOptions, emotionOptions } from "@/utilities/selects";
 
 const route = useRoute();
 const router = useRouter();
@@ -32,6 +32,7 @@ const signForm = ref({
   meaning: "",
   description: "",
   grammatical_category: "NOUN",
+  emotion: "NEUTRAL",
 });
 
 // Grabación en vivo desde smartphone (13:10)
@@ -532,6 +533,7 @@ const handleSaveSign = async () => {
       "grammatical_category",
       signForm.value.grammatical_category,
     );
+    formData.append("emotion", signForm.value.emotion || "NEUTRAL");
 
     if (processedBlob.value) {
       const ext = processedBlob.value.type.includes("webp") ? "webp" : "webm";
@@ -581,9 +583,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <header
-    class="w-full max-w-2xl mx-auto px-4 sm:px-6 flex items-center justify-between border-b border-slate-200 h-16 bg-white sticky top-0 z-20"
-  >
+  <header class="w-full max-w-2xl mx-auto flex justify-between px-4 py-4 max-lg:py-0 border-gray-300 h-15 flex items-center max-lg:shrink-0 max-lg:w-full max-lg:bg-white">
+
     <div class="flex items-center gap-3">
       <button
         type="button"
@@ -1222,6 +1223,15 @@ onBeforeUnmount(() => {
         Categoría Gramatical
       </Select>
 
+      <Select
+        v-model="signForm.emotion"
+        :options="emotionOptions"
+        variant="studio"
+        required
+      >
+        Emoción / Expresión No Manual
+      </Select>
+
       <div class="flex flex-col gap-1.5">
         <label class="font-black text-teal-900 text-sm">Descripción</label>
         <textarea
@@ -1250,3 +1260,4 @@ onBeforeUnmount(() => {
     </form>
   </main>
 </template>
+```[cite: 8]

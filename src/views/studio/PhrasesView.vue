@@ -137,9 +137,8 @@ const deletePhrase = async (phrase) => {
 </script>
 
 <template>
-  <header
-    class="w-full max-w-2xl mx-auto px-4 sm:px-6 flex items-center justify-between border-b border-slate-200 h-16 bg-white sticky top-0 z-20"
-  >
+  <header class="w-full max-w-2xl mx-auto flex justify-between px-4 py-4 max-lg:py-0 border-gray-300 h-15 flex items-center max-lg:shrink-0 max-lg:w-full max-lg:bg-white">
+
     <div class="flex items-center gap-3">
       <button
         type="button"
@@ -263,8 +262,8 @@ const deletePhrase = async (phrase) => {
       <template v-else-if="sequenceSigns.length > 0">
         <!-- Reproductor secuencial 9:16 -->
         <div class="flex flex-col items-center gap-2">
-          <div
-            class="relative w-60 sm:w-64 aspect-[9/16] rounded-2xl overflow-hidden bg-slate-950 border-2 border-teal-500"
+       <div
+            class="relative w-full max-w-sm aspect-[13/10] rounded-2xl overflow-hidden bg-slate-950 border-2 border-teal-500 select-none"
           >
             <video
               v-if="activeStepVideoUrl"

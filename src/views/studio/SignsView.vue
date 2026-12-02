@@ -13,7 +13,7 @@ import {
   faTrash,
 } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
-import { getEmotionLabel } from "@/utilities/selects";
+import { getCategoryOption, getEmotionLabel } from "@/utilities/selects";
 
 const router = useRouter();
 
@@ -25,14 +25,6 @@ const searchQuery = ref("");
 const isSheetOpen = ref(false);
 const selectedSign = ref(null);
 const sheetVideoEl = ref(null);
-
-const categoryLabels = {
-  sustantivo: "Sustantivo",
-  verbo: "Verbo",
-  adjetivo: "Adjetivo",
-  expresion: "Expresión / Frase",
-  otro: "Otro",
-};
 
 const fetchSigns = async () => {
   isLoading.value = true;
@@ -81,10 +73,6 @@ const getVideoUrl = (sign) => {
   return pb.files.getURL(sign, sign.video);
 };
 
-const formatCategory = (sign) => {
-  const raw = sign?.grammatical_category || sign?.grammatical_type || "";
-  return categoryLabels[raw] || raw;
-};
 
 const openSignSheet = (sign) => {
   selectedSign.value = sign;
@@ -114,9 +102,7 @@ const deleteSign = async (sign) => {
 </script>
 
 <template>
-  <header
-    class="w-full max-w-2xl mx-auto px-4 sm:px-6 flex items-center justify-between border-b border-slate-200 h-16 bg-white sticky top-0 z-20"
-  >
+  <header class="w-full max-w-2xl mx-auto flex justify-between px-4 py-4 max-lg:py-0 border-gray-300 h-15 flex items-center max-lg:shrink-0 max-lg:w-full max-lg:bg-white">
     <div class="flex items-center gap-3">
       <button
         type="button"
@@ -215,10 +201,10 @@ const deleteSign = async (sign) => {
           <div class="space-y-1">
             <div class="flex flex-wrap items-center gap-1.5">
               <span
-                v-if="formatCategory(sign)"
+                v-if="getCategoryOption(sign.grammatical_category)"
                 class="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200"
               >
-                {{ formatCategory(sign) }}
+                {{ getCategoryOption(sign.grammatical_category) }}
               </span>
               <span
                 v-if="sign.emotion"
@@ -294,10 +280,10 @@ const deleteSign = async (sign) => {
       <div class="space-y-2 bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
         <div class="flex flex-wrap items-center gap-2">
           <span
-            v-if="formatCategory(selectedSign)"
+            v-if="getCategoryOption(selectedSign.grammatical_category)"
             class="text-[11px] font-black uppercase px-2.5 py-0.5 rounded-full bg-teal-100 text-teal-800"
           >
-            {{ formatCategory(selectedSign) }}
+            {{ getCategoryOption(selectedSign.grammatical_category) }}
           </span>
           <span
             v-if="selectedSign.emotion"
