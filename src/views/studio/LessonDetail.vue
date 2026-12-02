@@ -12,7 +12,6 @@ import {
   faPlay,
   faStop,
   faFilm,
-  faCheck,
   faXmark,
   faShuffle,
   faBookOpen,

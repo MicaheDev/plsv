@@ -17,6 +17,7 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 import { useGamifiedStats } from "@/stores/gamifiedStats";
+import clsx from "clsx";
 
 const { fetchGamifiedStats, loseHeart, rewardLessonCompletion } =
   useGamifiedStats();
@@ -72,7 +73,10 @@ const SUPPORTED_TYPES = [
   "QUIZ_MULTIPLE",
   "REVERSE_QUIZ",
   "MATCHING",
-  "FREE_PRACTICE",
+  "CURIOSITY",
+  "FILL_GLOSS",
+  "ORDER_GLOSS",
+  "TRIVIA",
 ];
 
 const currentChallenge = computed(
@@ -773,7 +777,7 @@ const retryLesson = async () => {
   </header>
 
   <main
-    class="w-full px-6 overflow-hidden overflow-y-auto max-w-2xl h-full max-lg:max-w-none"
+    class="w-full px-6 overflow-hidden overflow-y-auto max-w-2xl mx-auto h-full max-lg:max-w-none"
   >
     <div
       v-if="isLoading"
@@ -1002,13 +1006,13 @@ const retryLesson = async () => {
               >
                 Sin video
               </div>
-            
-                <span
-                  v-if="selectedOption === opt.id"
-                  class="absolute top-2 right-2 w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center"
-                >
-                  <FontAwesomeIcon :icon="faCheck" class="text-[10px]" />
-                </span>
+
+              <span
+                v-if="selectedOption === opt.id"
+                class="absolute top-2 right-2 w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center"
+              >
+                <FontAwesomeIcon :icon="faCheck" class="text-[10px]" />
+              </span>
             </div>
           </button>
         </section>
@@ -1016,7 +1020,7 @@ const retryLesson = async () => {
         <!-- Objetivo SEÑA (SIGN) -->
         <section
           v-else-if="currentChallenge.target_type === 'SIGN' && targetSignObj"
-          class="bg-white rounded-3xl border-2 border-slate-200 p-3 space-y-3"
+          class="bg-white rounded-3xl space-y-3"
         >
           <div
             class="w-full aspect-[13/10] rounded-2xl bg-slate-950 border-2 border-slate-200 overflow-hidden flex items-center justify-center"
@@ -1097,7 +1101,7 @@ const retryLesson = async () => {
               currentChallenge.challenge_type,
             ) && shuffledOptions.length > 0
           "
-          class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+          class="flex gap-2.5"
         >
           <button
             v-for="(opt, idx) in shuffledOptions"
@@ -1106,7 +1110,7 @@ const retryLesson = async () => {
             :disabled="Boolean(feedbackState)"
             @click="selectedOption = opt"
             :class="[
-              'w-full p-2.5 rounded-2xl border-2 text-left text-sm font-black transition-all cursor-pointer flex items-center gap-3',
+              'w-full rounded-2xl relative border-2 text-sm font-black transition-all cursor-pointer',
               feedbackState === 'incorrect' && failedOptions.includes(opt)
                 ? 'bg-red-500 text-white border-red-600'
                 : feedbackState === 'incorrect' &&
@@ -1115,7 +1119,7 @@ const retryLesson = async () => {
                       effectiveCorrectAnswer.trim().toLowerCase()
                   ? 'bg-emerald-500 text-white border-emerald-600'
                   : selectedOption === opt
-                    ? 'bg-blue-500 text-white border-blue-600 shadow-xs'
+                    ? 'bg-blue-500  border-blue-600 shadow-xs'
                     : 'bg-white text-slate-800 border-slate-200 hover:border-blue-400',
             ]"
           >
@@ -1123,38 +1127,40 @@ const retryLesson = async () => {
               v-if="getOptionImageUrl(opt)"
               :src="getOptionImageUrl(opt)"
               :alt="opt"
-              class="w-12 h-12 rounded-xl object-cover bg-slate-100 shrink-0 border border-black/10"
+              class="w-full h-full rounded-xl object-cover bg-slate-100 shrink-0 border border-black/10"
             />
-            <span class="truncate">{{ opt }}</span>
+            <span class="truncate absolute bottom-2 inset-x-0 bg-white w-min mx-auto px-4 py-1 rounded-lg">{{ opt }}</span>
           </button>
         </div>
       </div>
-
-      <!-- Pie inferior: Feedback inmediato + botón Comprobar / Reintentar / Siguiente -->
-      <div class="pt-6 space-y-3">
-        <div
-          v-if="feedbackMessage"
-          :class="[
-            'p-3 rounded-2xl border-2 text-xs font-black text-center',
-            feedbackState === 'correct'
-              ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
-              : feedbackState === 'incorrect'
-                ? 'bg-red-50 border-red-300 text-red-700'
-                : 'bg-amber-50 border-amber-300 text-amber-800',
-          ]"
-        >
-          {{ feedbackMessage }}
-        </div>
-
-        <Button
-          type="button"
-          variant="primary"
-          class="w-full"
-          @click="handleContinue"
-        >
-          {{ primaryButtonLabel }}
-        </Button>
-      </div>
     </template>
   </main>
+  <!-- Pie inferior: Feedback inmediato + botón Comprobar / Reintentar / Siguiente -->
+  <div
+    :class="
+      clsx(' shrink-0 flex flex-col py-2', {
+        'bg-emerald-50 border-emerald-300 text-emerald-800':
+          feedbackState === 'correct',
+        'bg-red-50 border-red-300 text-red-700': feedbackState === 'incorrect',
+      })
+    "
+  >
+    <div class="w-full mx-auto max-w-2xl px-4">
+      <div
+        v-if="feedbackMessage"
+        :class="['p-2 text-xs font-black text-center']"
+      >
+        {{ feedbackMessage }}
+      </div>
+
+      <Button
+        type="button"
+        :variant="feedbackState === 'correct' ? 'studio' : 'primary'"
+        class="w-full"
+        @click="handleContinue"
+      >
+        {{ primaryButtonLabel }}
+      </Button>
+    </div>
+  </div>
 </template>
