@@ -216,13 +216,7 @@ const getZigzagStyle = (index) => {
                 "
                 class="text-xl"
               />
-
-              <span
-                class="absolute -top-1 -right-1 w-5 h-5 bg-teal-900 text-white text-[10px] font-black rounded-full flex items-center justify-center border-2 border-white"
-              >
-                {{ lesson.position }}
-              </span>
-
+          
               <span
                 v-if="isLessonCompleted(lesson.id)"
                 class="absolute -bottom-1 -right-1 w-5 h-5 bg-emerald-500 text-white text-[10px] rounded-full flex items-center justify-center border-2 border-white"

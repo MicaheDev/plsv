@@ -208,7 +208,7 @@ defineExpose({ checkAnswer, retry });
       :disabled="isLocked"
       @click="selectOption(opt.label)"
       :class="[
-        'w-full rounded-2xl relative border-2 text-sm font-black transition-all cursor-pointer',
+        'w-full rounded-2xl aspect-square relative border-2 text-sm font-black transition-all cursor-pointer',
         !opt.imageUrl ? 'min-h-24' : '',
         feedbackState === 'incorrect' && failedOptions.includes(opt.label)
           ? 'bg-red-500 text-white border-red-600'
