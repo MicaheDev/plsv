@@ -3,7 +3,6 @@ import pb from "@/services/pb";
 import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 import { ref, onMounted } from "vue";
 import {
-  faShield,
   faFire,
   faHeart,
   faGem,
@@ -68,12 +67,14 @@ onMounted(async () => {
             v-else-if="stats"
             class="w-full flex items-center justify-between gap-auto"
           >
+          <!--
             <span
               class="inline-flex items-center gap-1 pr-3 pl-2 py-2 font-bold rounded-xl text-emerald-500"
             >
               <FontAwesomeIcon :icon="faShield" class="text-2xl" />
               {{ stats.current_mcer_level }}
             </span>
+          -->
             <span
               :class="clsx('inline-flex items-center gap-1 pr-3 pl-2 py-2 font-bold rounded-xl', {
                 'text-gray-400/80': stats.streak === 0,

@@ -200,7 +200,7 @@ defineExpose({ checkAnswer, retry });
     />
   </section>
 
-  <div v-if="shuffledOptions.length > 0" class="flex gap-2.5">
+  <div v-if="shuffledOptions.length > 0" class="grid grid-cols-2 gap-2.5">
     <button
       v-for="(opt, idx) in shuffledOptions"
       :key="idx + '_' + opt.label"
@@ -208,7 +208,7 @@ defineExpose({ checkAnswer, retry });
       :disabled="isLocked"
       @click="selectOption(opt.label)"
       :class="[
-        'w-full rounded-2xl aspect-square relative border-2 text-sm font-black transition-all cursor-pointer',
+        'w-full rounded-2xl aspect-[4/3] relative border-2 text-sm font-black transition-all cursor-pointer',
         !opt.imageUrl ? 'min-h-24' : '',
         feedbackState === 'incorrect' && failedOptions.includes(opt.label)
           ? 'bg-red-500 text-white border-red-600'

@@ -4,6 +4,8 @@ import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 import { faHands } from "@fortawesome/free-solid-svg-icons";
 import { getSignVideoUrl } from "@/utilities/lessonHelpers";
 
+const FIXED_PLAYBACK_RATE = 1.25;
+
 const props = defineProps({
   videoUrl: {
     type: String,
@@ -51,13 +53,21 @@ const currentVideoSrc = computed(
 
 const shouldLoopSingle = computed(() => videoSequence.value.length <= 1);
 
+const applyPlaybackRate = () => {
+  if (!videoEl.value) return;
+  videoEl.value.defaultPlaybackRate = FIXED_PLAYBACK_RATE;
+  videoEl.value.playbackRate = FIXED_PLAYBACK_RATE;
+};
+
 const replay = async () => {
   await nextTick();
   if (!videoEl.value) return;
   videoEl.value.playsInline = true;
+  applyPlaybackRate();
   try {
     videoEl.value.currentTime = 0;
     await videoEl.value.play();
+    applyPlaybackRate();
   } catch {
     // Evita errores si el navegador bloquea autoplay
   }
@@ -83,7 +93,7 @@ defineExpose({ replay });
 
 <template>
   <div
-    class="w-full aspect-[13/10] rounded-2xl bg-slate-950 border-2 border-slate-200 overflow-hidden flex items-center justify-center relative"
+    class="w-full aspect-[3/2] rounded-2xl bg-slate-950 border-2 border-slate-200 overflow-hidden flex items-center justify-center relative"
   >
     <video
       v-if="currentVideoSrc"
@@ -93,8 +103,10 @@ defineExpose({ replay });
       autoplay
       :loop="shouldLoopSingle"
       playsinline
+      @loadedmetadata="applyPlaybackRate"
+      @play="applyPlaybackRate"
       @ended="handleEnded"
-      class="w-full h-full object-cover"
+      class="w-full h-full object-cover object-top"
     />
     <img
       v-else-if="imageUrl"
