@@ -5,6 +5,7 @@ import Button from "@/components/Button.vue";
 import Input from "@/components/Input.vue";
 import BottomSheet from "@/components/BottomSheet.vue";
 import pb from "@/services/pb";
+import { useToast } from "@/stores/toast";
 import {
   faArrowLeft,
   faPlus,
@@ -16,6 +17,7 @@ import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 import { getCategoryOption, getEmotionLabel } from "@/utilities/selects";
 
 const router = useRouter();
+const { toast } = useToast();
 
 const signs = ref([]);
 const isLoading = ref(true);
@@ -94,9 +96,10 @@ const deleteSign = async (sign) => {
     isSheetOpen.value = false;
     selectedSign.value = null;
     await fetchSigns();
+    toast.success(`Seña "${sign.gloss}" eliminada.`, "Seña eliminada");
   } catch (err) {
     console.error("Error al eliminar la seña:", err);
-    alert("No se pudo eliminar la seña.");
+    toast.error("No se pudo eliminar la seña.");
   }
 };
 </script>

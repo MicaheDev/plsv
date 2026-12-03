@@ -101,11 +101,7 @@ const routes = [
         name: "PhraseOrchestratorView",
         component: () => import("@/views/studio/PhraseOrchestratorView.vue"),
       },
-      {
-        path: "/studio/dictionary",
-        name: "DictionaryStudio",
-        component: () => import("@/views/studio/DictionaryView.vue"),
-      },
+
       {
         path: "/studio/lesson/:id",
         name: "LessonDetail",

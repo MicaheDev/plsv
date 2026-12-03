@@ -5,6 +5,7 @@ import Button from "@/components/Button.vue";
 import Input from "@/components/Input.vue";
 import Select from "@/components/Select.vue";
 import pb from "@/services/pb";
+import { useToast } from "@/stores/toast";
 import {
   faPlus,
   faTrash,
@@ -12,6 +13,7 @@ import {
   faPlay,
   faStop,
   faFilm,
+  faCheck,
   faXmark,
   faShuffle,
   faBookOpen,
@@ -20,6 +22,7 @@ import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 
 const route = useRoute();
 const router = useRouter();
+const { toast } = useToast();
 const lessonId = route.params.id;
 
 const DRAFT_KEY = `studio_challenge_draft_${lessonId}`;
@@ -748,7 +751,8 @@ const saveChallenge = async () => {
       challenge_config: JSON.stringify(configData),
     };
 
-    if (form.id) {
+    const isEditing = Boolean(form.id);
+    if (isEditing) {
       await pb.collection("challenges").update(form.id, payload);
     } else {
       await pb.collection("challenges").create(payload);
@@ -762,9 +766,15 @@ const saveChallenge = async () => {
     if (savedIndex < challenges.value.length) {
       loadChallengeIntoForm(savedIndex);
     }
+    toast.success(
+      isEditing
+        ? "Reto actualizado correctamente."
+        : "Reto añadido a la lección.",
+      isEditing ? "Reto actualizado" : "Reto creado",
+    );
   } catch (error) {
     console.error("Error al guardar el reto:", error);
-    alert("Hubo un error al registrar el reto.");
+    toast.error("Hubo un error al registrar el reto.");
   }
 };
 
@@ -775,8 +785,10 @@ const deleteChallenge = async () => {
   try {
     await pb.collection("challenges").delete(challengeForm.value.id);
     await fetchLessonData();
+    toast.success("Reto eliminado de la lección.", "Reto eliminado");
   } catch (error) {
     console.error("Error al eliminar el reto:", error);
+    toast.error("No se pudo eliminar el reto.");
   }
 };
 </script>

@@ -1,19 +1,25 @@
 <script setup>
-import { ref, computed, onMounted, watch, nextTick } from "vue";
+import { ref, computed, onMounted, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import Button from "@/components/Button.vue";
+import NonManualHintBanner from "@/components/lesson/NonManualHintBanner.vue";
+import MatchingChallenge from "@/components/lesson/MatchingChallenge.vue";
+import MultipleQuizChallenge from "@/components/lesson/MultipleQuizChallenge.vue";
+import ReverseQuizChallenge from "@/components/lesson/ReverseQuizChallenge.vue";
+import CuriosityChallenge from "@/components/lesson/CuriosityChallenge.vue";
+import FillGlossChallenge from "@/components/lesson/FillGlossChallenge.vue";
+import OrderGlossChallenge from "@/components/lesson/OrderGlossChallenge.vue";
+import TriviaChallenge from "@/components/lesson/TriviaChallenge.vue";
 import pb from "@/services/pb";
+import { resolvePhraseSigns } from "@/utilities/lessonHelpers";
 import {
   faXmark,
   faCheckCircle,
+  faCircleXmark,
   faHeart,
   faHeartCrack,
-  faHands,
-  faPlay,
   faGem,
   faStar,
-  faCheck,
-  faLightbulb,
 } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 import { useGamifiedStats } from "@/stores/gamifiedStats";
@@ -33,40 +39,27 @@ const phrasesCatalog = ref([]);
 const isLoading = ref(true);
 const currentStep = ref(0);
 
-// 3 vidas por lección; cada 2 fallos en el mismo reto = -1 vida; 0 vidas = -1 vida en dashboard
+// 3 vidas por lección; 1er fallo perdonado; 2do fallo en adelante = -1 vida; 0 vidas = -1 vida en dashboard
 const lessonLives = ref(3);
-const mistakesInCurrentChallenge = ref(0);
+const totalMistakesInLesson = ref(0);
+const totalInitialChallenges = ref(0);
+const completedUniqueIds = ref(new Set());
+const hasQueuedCurrentStep = ref(false);
 const isFailedLesson = ref(false);
 const isCompletedLesson = ref(false);
 const isSavingProgress = ref(false);
 const isPracticeMode = ref(false);
 const earnedRewards = ref({ xp: 0, gems: 0 });
 
-// Selección -> Comprobación -> Feedback inmediato
-const selectedOption = ref("");
-const failedOptions = ref([]);
-const shuffledOptions = ref([]);
+// Estado global de feedback y referencia al componente de reto activo
+const activeChallengeRef = ref(null);
 const feedbackState = ref(null); // null | "correct" | "incorrect" | "info"
 const feedbackMessage = ref("");
+const feedbackDetail = ref("");
 
-// MATCHING: 1 solo video que cambia al seleccionar la seña
-const selectedLeftKey = ref("");
-const matchedKeys = ref([]);
-const activeMatchingKey = ref("");
-const matchingVideoEl = ref(null);
-const shuffledRightMeanings = ref([]);
-
-// REVERSE_QUIZ: 2 videos en bucle
-const reverseOptions = ref([]);
-const reverseVideoEls = ref([]);
-
-// Secuencia para FRASE
+// Secuencias de señas para retos basados en frase
 const targetPhraseSigns = ref([]);
-const phrasePlayIndex = ref(0);
-const phraseVideoEl = ref(null);
-
-// Video para SEÑA
-const signVideoEl = ref(null);
+const reverseSlotSigns = ref({ correct: [], wrong: [] });
 
 const SUPPORTED_TYPES = [
   "DEMO",
@@ -74,45 +67,38 @@ const SUPPORTED_TYPES = [
   "REVERSE_QUIZ",
   "MATCHING",
   "CURIOSITY",
+  "FREE_PRACTICE",
   "FILL_GLOSS",
   "ORDER_GLOSS",
   "TRIVIA",
 ];
 
+const READONLY_CHALLENGE_TYPES = ["CURIOSITY", "FREE_PRACTICE"];
+
 const currentChallenge = computed(
   () => challenges.value[currentStep.value] || null,
 );
 
-const progressPercent = computed(() => {
-  if (challenges.value.length === 0) return 0;
-  if (isCompletedLesson.value) return 100;
-  return Math.round((currentStep.value / challenges.value.length) * 100);
+const isChallengeLocked = computed(() => {
+  if (currentChallenge.value?.challenge_type === "MATCHING") {
+    return feedbackState.value === "correct";
+  }
+  return (
+    feedbackState.value === "correct" || feedbackState.value === "incorrect"
+  );
 });
 
-const shuffleArray = (list) => {
-  const arr = [...list];
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-  }
-  return arr;
-};
+const progressPercent = computed(() => {
+  if (totalInitialChallenges.value === 0) return 0;
+  if (isCompletedLesson.value) return 100;
+  return Math.round(
+    (completedUniqueIds.value.size / totalInitialChallenges.value) * 100,
+  );
+});
 
 const getSignById = (id) => signsCatalog.value.find((s) => s.id === id) || null;
 const getPhraseById = (id) =>
   phrasesCatalog.value.find((p) => p.id === id) || null;
-
-const getRepresentationImageUrl = (sign) => {
-  if (!sign) return "";
-  const file = sign.representation_image || sign.image;
-  if (!file) return "";
-  return pb.files.getURL(sign, file);
-};
-
-const getVideoUrl = (sign) => {
-  if (!sign?.video) return "";
-  return pb.files.getURL(sign, sign.video);
-};
 
 const targetSignObj = computed(() => {
   if (currentChallenge.value?.target_type !== "SIGN") return null;
@@ -133,24 +119,28 @@ const targetPhraseObj = computed(() => {
 });
 
 const parsedConfig = computed(() => {
+  const emptyConfig = {
+    options: [],
+    correct_answer: "",
+    pairs: [],
+    matching_pairs: [],
+    quiz_sign_options: [],
+    reverse_correct: null,
+    reverse_wrong: null,
+    gloss_tokens: [],
+    missing_gloss_index: 0,
+    gloss_choices: [],
+    non_manual_hint: "",
+  };
+
   const raw = currentChallenge.value?.challenge_config;
-  if (!raw) {
-    return {
-      options: [],
-      correct_answer: "",
-      pairs: [],
-      matching_pairs: [],
-      quiz_sign_options: [],
-      reverse_correct: null,
-      reverse_wrong: null,
-      non_manual_hint: "",
-    };
-  }
+  if (!raw) return emptyConfig;
+
   try {
     const data = typeof raw === "string" ? JSON.parse(raw) : raw;
     return {
       options: Array.isArray(data.options)
-        ? data.options.filter((o) => String(o).trim() !== "")
+        ? data.options.map((o) => String(o ?? "").trim()).filter(Boolean)
         : [],
       correct_answer: data.correct_answer
         ? String(data.correct_answer).trim()
@@ -166,39 +156,22 @@ const parsedConfig = computed(() => {
         : [],
       reverse_correct: data.reverse_correct || null,
       reverse_wrong: data.reverse_wrong || null,
+      gloss_tokens: Array.isArray(data.gloss_tokens)
+        ? data.gloss_tokens.map((g) => String(g ?? "").trim()).filter(Boolean)
+        : [],
+      missing_gloss_index: Number.isFinite(Number(data.missing_gloss_index))
+        ? Number(data.missing_gloss_index)
+        : 0,
+      gloss_choices: Array.isArray(data.gloss_choices)
+        ? data.gloss_choices.map((g) => String(g ?? "").trim()).filter(Boolean)
+        : [],
       non_manual_hint: data.non_manual_hint
         ? String(data.non_manual_hint).trim()
         : "",
     };
   } catch {
-    return {
-      options: [],
-      correct_answer: "",
-      pairs: [],
-      matching_pairs: [],
-      quiz_sign_options: [],
-      reverse_correct: null,
-      reverse_wrong: null,
-      non_manual_hint: "",
-    };
+    return emptyConfig;
   }
-});
-
-const effectiveCorrectAnswer = computed(() => {
-  if (parsedConfig.value.correct_answer) {
-    return parsedConfig.value.correct_answer;
-  }
-  if (targetSignObj.value) {
-    return targetSignObj.value.meaning || targetSignObj.value.gloss || "";
-  }
-  if (targetPhraseObj.value) {
-    return (
-      targetPhraseObj.value.sentence_meaning ||
-      targetPhraseObj.value.glosses ||
-      ""
-    );
-  }
-  return "";
 });
 
 const activeNonManualHint = computed(() => {
@@ -212,240 +185,21 @@ const activeNonManualHint = computed(() => {
   );
 });
 
-const activePhraseSign = computed(
-  () => targetPhraseSigns.value[phrasePlayIndex.value] || null,
-);
-
-const activePhraseVideoUrl = computed(() =>
-  getVideoUrl(activePhraseSign.value),
-);
-
-// Pares de MATCHING: cada elemento tiene su botón de seña a la izquierda y su significado a la derecha
-const matchingItems = computed(() => {
-  if (parsedConfig.value.matching_pairs.length > 0) {
-    return parsedConfig.value.matching_pairs
-      .map((p, idx) => {
-        const sign = getSignById(p.sign_id);
-        if (!sign) return null;
-        return {
-          key: `match_${idx}_${sign.id}`,
-          label: sign.gloss || `Seña ${idx + 1}`,
-          meaning: sign.meaning || sign.gloss,
-          videoUrl: getVideoUrl(sign),
-        };
-      })
-      .filter(Boolean);
-  }
-
-  if (parsedConfig.value.pairs.length > 0) {
-    return parsedConfig.value.pairs.map((p, idx) => {
-      const matchedSign = signsCatalog.value.find(
-        (s) =>
-          s.gloss?.trim().toLowerCase() ===
-            String(p.label).trim().toLowerCase() ||
-          s.meaning?.trim().toLowerCase() ===
-            String(p.match).trim().toLowerCase(),
-      );
-      return {
-        key: `match_${idx}_${p.label}`,
-        label: p.label,
-        meaning: p.match,
-        videoUrl: getVideoUrl(matchedSign),
-      };
-    });
-  }
-
-  const fallbackPool = [
-    targetSignObj.value,
-    ...signsCatalog.value.filter(
-      (s) => s.id !== targetSignObj.value?.id && s.video && s.meaning,
-    ),
-  ]
-    .filter(Boolean)
-    .slice(0, 3);
-
-  return fallbackPool.map((sign, idx) => ({
-    key: `match_${idx}_${sign.id}`,
-    label: sign.gloss || `Seña ${idx + 1}`,
-    meaning: sign.meaning || sign.gloss,
-    videoUrl: getVideoUrl(sign),
-  }));
-});
-
-const activeMatchingItem = computed(
-  () =>
-    matchingItems.value.find((item) => item.key === activeMatchingKey.value) ||
-    matchingItems.value[0] ||
-    null,
-);
-
-const getOptionImageUrl = (optionText) => {
-  const label = String(optionText || "")
-    .trim()
-    .toLowerCase();
-  if (!label) return "";
-  const match = signsCatalog.value.find(
-    (s) =>
-      s.meaning?.trim().toLowerCase() === label ||
-      s.gloss?.trim().toLowerCase() === label,
-  );
-  return match ? getRepresentationImageUrl(match) : "";
-};
-
-const resolveSlotVideoUrl = (slot) => {
-  if (!slot) return "";
-  if (slot.target_type === "PHRASE") {
-    const phrase = getPhraseById(slot.phrase_id);
-    const firstGloss = (phrase?.glosses || "").trim().split(/\s+/)[0];
-    const matchSign = signsCatalog.value.find(
-      (s) => s.gloss?.trim().toLowerCase() === firstGloss?.toLowerCase(),
-    );
-    return getVideoUrl(matchSign);
-  }
-  return getVideoUrl(getSignById(slot.sign_id));
-};
-
-const resolveSlotLabel = (slot, fallbackText) => {
-  if (!slot) return fallbackText;
-  if (slot.target_type === "PHRASE") {
-    const phrase = getPhraseById(slot.phrase_id);
-    return phrase?.sentence_meaning || phrase?.glosses || fallbackText;
-  }
-  const sign = getSignById(slot.sign_id);
-  return sign?.meaning || sign?.gloss || fallbackText;
-};
-
-const startAllVideosLoop = async () => {
-  await nextTick();
-  const videos = [
-    signVideoEl.value,
-    phraseVideoEl.value,
-    matchingVideoEl.value,
-    ...reverseVideoEls.value,
-  ].filter(Boolean);
-
-  for (const vid of videos) {
-    vid.loop = true;
-    vid.autoplay = true;
-    vid.playsInline = true;
-    try {
-      vid.currentTime = 0;
-      await vid.play();
-    } catch {
-      // Evita errores si el navegador bloquea autoplay
-    }
-  }
-};
-
-const buildChallengeChoices = () => {
-  const ch = currentChallenge.value;
-  if (!ch) return;
-
-  const { options, quiz_sign_options, reverse_correct, reverse_wrong } =
-    parsedConfig.value;
-  const correctText = effectiveCorrectAnswer.value.trim();
-
-  const uniqueOptions = [];
-  const addUnique = (val) => {
-    const clean = String(val || "").trim();
-    if (!clean) return;
-    if (
-      !uniqueOptions.some(
-        (existing) => existing.toLowerCase() === clean.toLowerCase(),
-      )
-    ) {
-      uniqueOptions.push(clean);
-    }
-  };
-
-  for (const qOpt of quiz_sign_options) {
-    const s = getSignById(qOpt.sign_id);
-    addUnique(s?.meaning || s?.gloss || "");
-  }
-
-  for (const opt of options) {
-    addUnique(opt);
-  }
-
-  addUnique(correctText);
-
-  // Rellena con otras señas del catálogo para tener siempre hasta 4 opciones
-  for (const s of signsCatalog.value) {
-    if (uniqueOptions.length >= 4) break;
-    addUnique(s.meaning || s.gloss || "");
-  }
-
-  shuffledOptions.value = shuffleArray(uniqueOptions).slice(0, 4);
-
-  if (ch.challenge_type === "MATCHING") {
-    const pairs = matchingItems.value;
-    shuffledRightMeanings.value = shuffleArray(
-      pairs.map((item) => ({
-        key: item.key,
-        meaning: item.meaning,
-      })),
-    );
-    activeMatchingKey.value = pairs[0]?.key || "";
-  } else {
-    shuffledRightMeanings.value = [];
-    activeMatchingKey.value = "";
-  }
-
-  if (ch.challenge_type === "REVERSE_QUIZ") {
-    const items = [];
-    if (reverse_correct) {
-      items.push({
-        id: "opt_correct",
-        label: resolveSlotLabel(reverse_correct, "Opción A"),
-        videoUrl: resolveSlotVideoUrl(reverse_correct),
-        isCorrect: true,
-      });
-    }
-    if (reverse_wrong) {
-      items.push({
-        id: "opt_wrong",
-        label: resolveSlotLabel(reverse_wrong, "Opción B"),
-        videoUrl: resolveSlotVideoUrl(reverse_wrong),
-        isCorrect: false,
-      });
-    }
-    if (items.length === 0 && targetSignObj.value) {
-      const distractor = signsCatalog.value.find(
-        (s) => s.id !== targetSignObj.value.id && s.video,
-      );
-      items.push({
-        id: "opt_correct",
-        label: targetSignObj.value.meaning || targetSignObj.value.gloss,
-        videoUrl: getVideoUrl(targetSignObj.value),
-        isCorrect: true,
-      });
-      if (distractor) {
-        items.push({
-          id: "opt_wrong",
-          label: distractor.meaning || distractor.gloss,
-          videoUrl: getVideoUrl(distractor),
-          isCorrect: false,
-        });
-      }
-    }
-    reverseOptions.value = shuffleArray(items);
-  } else {
-    reverseOptions.value = [];
-  }
-};
-
 const primaryButtonLabel = computed(() => {
   const ch = currentChallenge.value;
   if (!ch) return "Siguiente";
 
-  if (ch.challenge_type === "FREE_PRACTICE") {
+  if (READONLY_CHALLENGE_TYPES.includes(ch.challenge_type)) {
     return currentStep.value + 1 < challenges.value.length
       ? "Continuar"
       : "Finalizar";
   }
 
   if (feedbackState.value === "incorrect") {
-    return "Reintentar";
+    if (ch.challenge_type === "MATCHING") {
+      return "Comprobar";
+    }
+    return "Siguiente";
   }
 
   if (feedbackState.value === "correct") {
@@ -454,50 +208,64 @@ const primaryButtonLabel = computed(() => {
       : "Finalizar";
   }
 
-  return "Comprobar ✓";
+  return "Comprobar";
 });
 
 const loadPhraseSigns = async (phraseId) => {
   if (!phraseId) return [];
-  const rows = await pb.collection("phrases_orchestration").getFullList({
-    filter: `phrase = "${phraseId}"`,
-    sort: "position",
-    expand: "sign",
-  });
-  return rows.map((r) => r.expand?.sign).filter(Boolean);
-};
-
-const onPhraseVideoEnded = async () => {
-  if (phrasePlayIndex.value + 1 < targetPhraseSigns.value.length) {
-    phrasePlayIndex.value += 1;
-  } else {
-    phrasePlayIndex.value = 0;
-  }
-  await nextTick();
-  if (phraseVideoEl.value) {
-    phraseVideoEl.value.currentTime = 0;
-    phraseVideoEl.value.play?.().catch(() => {});
+  try {
+    const rows = await pb.collection("phrases_orchestration").getFullList({
+      filter: `phrase = "${phraseId}"`,
+      sort: "position",
+      expand: "sign",
+    });
+    return rows.map((r) => r.expand?.sign).filter(Boolean);
+  } catch {
+    return [];
   }
 };
 
 const setupChallengeState = async () => {
-  mistakesInCurrentChallenge.value = 0;
-  selectedOption.value = "";
-  failedOptions.value = [];
-  selectedLeftKey.value = "";
-  matchedKeys.value = [];
+  hasQueuedCurrentStep.value = false;
   feedbackState.value = null;
   feedbackMessage.value = "";
+  feedbackDetail.value = "";
   targetPhraseSigns.value = [];
-  phrasePlayIndex.value = 0;
+  reverseSlotSigns.value = { correct: [], wrong: [] };
 
   const ch = currentChallenge.value;
-  if (ch?.target_type === "PHRASE" && ch.target_phrase) {
-    targetPhraseSigns.value = await loadPhraseSigns(ch.target_phrase);
+  if (!ch) return;
+
+  if (
+    ch.target_type === "PHRASE" ||
+    ["FILL_GLOSS", "ORDER_GLOSS"].includes(ch.challenge_type)
+  ) {
+    const orchestrated = ch.target_phrase
+      ? await loadPhraseSigns(ch.target_phrase)
+      : [];
+    targetPhraseSigns.value = resolvePhraseSigns(
+      orchestrated,
+      targetPhraseObj.value,
+      signsCatalog.value,
+      parsedConfig.value.gloss_tokens,
+    );
   }
 
-  buildChallengeChoices();
-  await startAllVideosLoop();
+  if (ch.challenge_type === "REVERSE_QUIZ") {
+    const { reverse_correct, reverse_wrong } = parsedConfig.value;
+    const [correctSeq, wrongSeq] = await Promise.all([
+      reverse_correct?.target_type === "PHRASE" && reverse_correct?.phrase_id
+        ? loadPhraseSigns(reverse_correct.phrase_id)
+        : Promise.resolve([]),
+      reverse_wrong?.target_type === "PHRASE" && reverse_wrong?.phrase_id
+        ? loadPhraseSigns(reverse_wrong.phrase_id)
+        : Promise.resolve([]),
+    ]);
+    reverseSlotSigns.value = {
+      correct: correctSeq,
+      wrong: wrongSeq,
+    };
+  }
 };
 
 const fetchLessonAndChallenges = async () => {
@@ -525,12 +293,20 @@ const fetchLessonAndChallenges = async () => {
     signsCatalog.value = allSigns;
     phrasesCatalog.value = allPhrases;
 
-    challenges.value = challengeRecords.filter((r) =>
-      SUPPORTED_TYPES.includes(r.challenge_type),
-    );
+    const initialChallenges = challengeRecords
+      .filter((r) => SUPPORTED_TYPES.includes(r.challenge_type))
+      .map((r, idx) => ({
+        ...r,
+        _uid: r.id || `challenge_${idx}`,
+      }));
+
+    challenges.value = initialChallenges;
+    totalInitialChallenges.value = initialChallenges.length;
+    completedUniqueIds.value = new Set();
 
     currentStep.value = 0;
     lessonLives.value = 3;
+    totalMistakesInLesson.value = 0;
     isFailedLesson.value = false;
     isCompletedLesson.value = false;
 
@@ -555,136 +331,84 @@ watch(currentStep, async () => {
   }
 });
 
-// Cambia el único reproductor de video de MATCHING al seleccionar una seña
-const handleSelectMatchingSign = async (item) => {
-  if (feedbackState.value || matchedKeys.value.includes(item.key)) return;
-  selectedLeftKey.value = item.key;
-  activeMatchingKey.value = item.key;
-  await nextTick();
-  if (matchingVideoEl.value) {
-    matchingVideoEl.value.currentTime = 0;
-    matchingVideoEl.value.play?.().catch(() => {});
-  }
-};
-
-// Cada 2 fallos en el mismo reto = -1 vida en la lección.
+// El primer fallo en la lección se perdona; a partir del segundo fallo, cada error quita 1 vida.
 // Si se pierden las 3 vidas de la lección = -1 vida en el dashboard.
-const registerChallengeMistake = async (detailText = "") => {
-  mistakesInCurrentChallenge.value += 1;
+const registerLessonMistake = async (detailText = "") => {
+  totalMistakesInLesson.value += 1;
   feedbackState.value = "incorrect";
+  feedbackMessage.value = "Eso es incorrecto";
+  feedbackDetail.value = detailText;
 
-  if (mistakesInCurrentChallenge.value % 2 === 0) {
+  if (totalMistakesInLesson.value >= 2) {
     lessonLives.value = Math.max(0, lessonLives.value - 1);
-    feedbackMessage.value = detailText
-      ? `${detailText} (2 fallos en el reto: -1 vida)`
-      : "2 fallos en este reto: -1 vida.";
 
     if (lessonLives.value <= 0) {
       isFailedLesson.value = true;
       await loseHeart(1);
     }
-  } else {
-    feedbackMessage.value = detailText
-      ? `${detailText} (1/2 fallos antes de perder 1 vida)`
-      : "Incorrecto (1/2 fallos antes de perder 1 vida).";
   }
 };
 
-const handleMatchMeaningSelect = async (rightKey) => {
-  if (feedbackState.value || matchedKeys.value.includes(rightKey)) return;
+const markCurrentChallengeCompleted = () => {
+  const uid = currentChallenge.value?._uid;
+  if (!uid) return;
+  const nextSet = new Set(completedUniqueIds.value);
+  nextSet.add(uid);
+  completedUniqueIds.value = nextSet;
+};
 
-  if (!selectedLeftKey.value) {
-    feedbackState.value = "info";
-    feedbackMessage.value = "Primero selecciona una seña";
-    return;
+const handleChallengeCorrect = () => {
+  markCurrentChallengeCompleted();
+  feedbackState.value = "correct";
+  feedbackMessage.value = "Bien hecho";
+  feedbackDetail.value = "";
+};
+
+const handleChallengeIncorrect = async (detailText = "") => {
+  const ch = currentChallenge.value;
+  await registerLessonMistake(detailText);
+
+  // Todos los retos excepto MATCHING se re-encolan al fallar para aparecer más adelante
+  if (
+    ch &&
+    ch.challenge_type !== "MATCHING" &&
+    !hasQueuedCurrentStep.value &&
+    !isFailedLesson.value
+  ) {
+    hasQueuedCurrentStep.value = true;
+    challenges.value.push({ ...ch });
   }
+};
 
-  if (selectedLeftKey.value === rightKey) {
-    matchedKeys.value.push(rightKey);
-    selectedLeftKey.value = "";
+const handleChallengeInfo = (message = "") => {
+  feedbackState.value = "info";
+  feedbackMessage.value = message;
+  feedbackDetail.value = "";
+};
+
+const clearInfoFeedback = () => {
+  const isMatchingTransientError =
+    currentChallenge.value?.challenge_type === "MATCHING" &&
+    feedbackState.value === "incorrect";
+
+  if (feedbackState.value === "info" || isMatchingTransientError) {
     feedbackState.value = null;
     feedbackMessage.value = "";
-    if (matchedKeys.value.length === matchingItems.value.length) {
-      feedbackState.value = "correct";
-      feedbackMessage.value = "¡Emparejamiento correcto!";
-    }
-  } else {
-    selectedLeftKey.value = "";
-    await registerChallengeMistake("Ese significado no corresponde.");
+    feedbackDetail.value = "";
   }
 };
 
 const advanceStepOrFinish = async () => {
   if (currentStep.value + 1 < challenges.value.length) {
+    feedbackState.value = null;
+    feedbackMessage.value = "";
+    feedbackDetail.value = "";
+    targetPhraseSigns.value = [];
+    reverseSlotSigns.value = { correct: [], wrong: [] };
     currentStep.value += 1;
   } else {
     isCompletedLesson.value = true;
     await saveLessonProgress();
-  }
-};
-
-const checkChallengeAnswer = async () => {
-  const ch = currentChallenge.value;
-  if (!ch) return;
-
-  if (ch.challenge_type === "FREE_PRACTICE") {
-    await advanceStepOrFinish();
-    return;
-  }
-
-  if (ch.challenge_type === "MATCHING") {
-    if (matchedKeys.value.length === matchingItems.value.length) {
-      feedbackState.value = "correct";
-      feedbackMessage.value = "¡Muy bien!";
-    } else {
-      feedbackState.value = "info";
-      feedbackMessage.value = "Empareja todas las señas con su significado";
-    }
-    return;
-  }
-
-  if (ch.challenge_type === "REVERSE_QUIZ") {
-    if (!selectedOption.value) {
-      feedbackState.value = "info";
-      feedbackMessage.value = "Selecciona uno de los videos antes de comprobar";
-      return;
-    }
-    const chosen = reverseOptions.value.find(
-      (o) => o.id === selectedOption.value,
-    );
-    if (chosen?.isCorrect) {
-      feedbackState.value = "correct";
-      feedbackMessage.value = "¡Correcto!";
-    } else {
-      if (!failedOptions.value.includes(selectedOption.value)) {
-        failedOptions.value.push(selectedOption.value);
-      }
-      await registerChallengeMistake("Ese video no corresponde.");
-    }
-    return;
-  }
-
-  if (!selectedOption.value) {
-    feedbackState.value = "info";
-    feedbackMessage.value = "Elige una opción antes de comprobar";
-    return;
-  }
-
-  const expected = effectiveCorrectAnswer.value.trim().toLowerCase();
-  const chosen = selectedOption.value.trim().toLowerCase();
-
-  if (expected && chosen === expected) {
-    feedbackState.value = "correct";
-    feedbackMessage.value = "¡Muy bien!";
-  } else {
-    if (!failedOptions.value.includes(selectedOption.value)) {
-      failedOptions.value.push(selectedOption.value);
-    }
-    await registerChallengeMistake(
-      effectiveCorrectAnswer.value
-        ? `Respuesta correcta: ${effectiveCorrectAnswer.value}`
-        : "Respuesta incorrecta",
-    );
   }
 };
 
@@ -727,11 +451,19 @@ const saveLessonProgress = async () => {
 const handleContinue = async () => {
   if (isFailedLesson.value) return;
 
+  const ch = currentChallenge.value;
+  if (ch && READONLY_CHALLENGE_TYPES.includes(ch.challenge_type)) {
+    markCurrentChallengeCompleted();
+    await advanceStepOrFinish();
+    return;
+  }
+
   if (feedbackState.value === "incorrect") {
-    feedbackState.value = null;
-    feedbackMessage.value = "";
-    selectedOption.value = "";
-    await startAllVideosLoop();
+    if (ch?.challenge_type === "MATCHING") {
+      await activeChallengeRef.value?.checkAnswer?.();
+      return;
+    }
+    await advanceStepOrFinish();
     return;
   }
 
@@ -740,7 +472,7 @@ const handleContinue = async () => {
     return;
   }
 
-  await checkChallengeAnswer();
+  await activeChallengeRef.value?.checkAnswer?.();
 };
 
 const retryLesson = async () => {
@@ -798,7 +530,7 @@ const retryLesson = async () => {
       </div>
 
       <h1 class="font-black text-xl text-slate-900">
-        Sin vidas en la lección (-1 vida en dashboard)
+        Sin vidas en la lección
       </h1>
 
       <div class="space-y-2.5">
@@ -810,13 +542,14 @@ const retryLesson = async () => {
         >
           Reintentar
         </Button>
-        <button
+        <Button
           type="button"
+          variant="secondary"
           @click="router.push('/learning')"
-          class="w-full py-2.5 rounded-2xl bg-white hover:bg-slate-100 border-2 border-slate-200 text-xs font-black text-slate-700 cursor-pointer"
+          class="w-full"
         >
           Inicio
-        </button>
+        </Button>
       </div>
     </section>
 
@@ -870,271 +603,147 @@ const retryLesson = async () => {
     <template v-else-if="currentChallenge">
       <div class="space-y-4">
         <p
-          v-if="currentChallenge.sentence"
+          v-if="
+            currentChallenge.sentence &&
+            currentChallenge.challenge_type !== 'CURIOSITY'
+          "
           class="font-black text-base text-blue-950 text-center"
         >
           {{ currentChallenge.sentence }}
         </p>
 
-        <div
-          v-if="activeNonManualHint && feedbackState === 'correct'"
-          class="p-3 rounded-2xl bg-amber-50 border-2 border-amber-300 flex items-start gap-2.5 text-amber-950"
-        >
-          <FontAwesomeIcon
-            :icon="faLightbulb"
-            class="text-amber-500 mt-0.5 shrink-0"
-          />
-          <div class="text-xs">
-            <span class="font-black uppercase block text-[10px] text-amber-700"
-              >Expresión no manual sugerida</span
-            >
-            <span class="font-bold">{{ activeNonManualHint }}</span>
-          </div>
-        </div>
-
-        <!-- MATCHING: 1 solo reproductor que cambia al pulsar el botón de una seña -->
-        <section
-          v-if="currentChallenge.challenge_type === 'MATCHING'"
-          class="space-y-3"
-        >
-          <div
-            class="w-full aspect-[13/10] rounded-2xl overflow-hidden bg-slate-950 border-2 border-slate-200 relative"
-          >
-            <video
-              v-if="activeMatchingItem?.videoUrl"
-              ref="matchingVideoEl"
-              :key="activeMatchingItem.key"
-              :src="activeMatchingItem.videoUrl"
-              autoplay
-              loop
-              playsinline
-              class="w-full h-full object-cover"
-            />
-            <div
-              v-else
-              class="w-full h-full flex items-center justify-center text-xs font-bold text-slate-400"
-            >
-              Selecciona una seña para reproducir el video
-            </div>
-          </div>
-
-          <div class="flex gap-2.5">
-            <!-- Izquierda: botones de señas -->
-            <div class="w-1/3 space-y-2">
-              <button
-                v-for="item in matchingItems"
-                :key="'left_' + item.key"
-                type="button"
-                :disabled="
-                  matchedKeys.includes(item.key) || Boolean(feedbackState)
-                "
-                @click="handleSelectMatchingSign(item)"
-                :class="[
-                  'w-full px-4 h-[50px] rounded-2xl border-2 text-xs font-black flex items-center justify-center cursor-pointer transition-all',
-                  matchedKeys.includes(item.key)
-                    ? 'bg-emerald-100 border-emerald-400 text-emerald-800'
-                    : selectedLeftKey === item.key
-                      ? 'bg-blue-500 border-blue-600 text-white'
-                      : 'bg-white border-slate-200 text-slate-800 hover:border-blue-400',
-                ]"
-              >
-                <FontAwesomeIcon :icon="faPlay" class="text-xs" />
-              </button>
-            </div>
-
-            <!-- Derecha: significados mezclados -->
-            <div class="w-3/4 space-y-2">
-              <button
-                v-for="m in shuffledRightMeanings"
-                :key="'right_' + m.key"
-                type="button"
-                :disabled="
-                  matchedKeys.includes(m.key) || Boolean(feedbackState)
-                "
-                @click="handleMatchMeaningSelect(m.key)"
-                :class="[
-                  'w-full px-4 h-[50px] rounded-2xl border-2 font-black text-center cursor-pointer transition-all',
-                  matchedKeys.includes(m.key)
-                    ? 'bg-emerald-100 border-emerald-400 text-emerald-800'
-                    : 'bg-white border-slate-200 text-slate-800 hover:border-blue-400',
-                ]"
-              >
-                {{ m.meaning }}
-              </button>
-            </div>
-          </div>
-        </section>
-
-        <!-- REVERSE_QUIZ: 2 videos en bucle -->
-        <section
-          v-else-if="currentChallenge.challenge_type === 'REVERSE_QUIZ'"
-          class="flex max-md:flex-col gap-3"
-        >
-          <button
-            v-for="(opt, idx) in reverseOptions"
-            :key="opt.id"
-            type="button"
-            :disabled="Boolean(feedbackState)"
-            @click="selectedOption = opt.id"
-            :class="[
-              'rounded-2xl relative border-2 text-left transition-all cursor-pointer space-y-2 w-full',
-              feedbackState === 'incorrect' && failedOptions.includes(opt.id)
-                ? 'bg-red-50 border-red-500'
-                : feedbackState === 'incorrect' && opt.isCorrect
-                  ? 'bg-emerald-50 border-emerald-500'
-                  : selectedOption === opt.id
-                    ? 'bg-blue-50 border-blue-600 shadow-xs'
-                    : 'bg-white border-slate-200 hover:border-blue-400',
-            ]"
-          >
-            <div
-              class="w-full aspect-[16/9] rounded-xl overflow-hidden bg-slate-950 relative"
-            >
-              <video
-                v-if="opt.videoUrl"
-                :ref="(el) => (reverseVideoEls[idx] = el)"
-                :key="opt.videoUrl"
-                :src="opt.videoUrl"
-                autoplay
-                loop
-                playsinline
-                class="w-full h-full object-cover object-top"
-              />
-              <div
-                v-else
-                class="w-full h-full flex items-center justify-center text-xs font-bold text-slate-400"
-              >
-                Sin video
-              </div>
-
-              <span
-                v-if="selectedOption === opt.id"
-                class="absolute top-2 right-2 w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center"
-              >
-                <FontAwesomeIcon :icon="faCheck" class="text-[10px]" />
-              </span>
-            </div>
-          </button>
-        </section>
-
-        <!-- Objetivo SEÑA (SIGN) -->
-        <section
-          v-else-if="currentChallenge.target_type === 'SIGN' && targetSignObj"
-          class="bg-white rounded-3xl space-y-3"
-        >
-          <div
-            class="w-full aspect-[13/10] rounded-2xl bg-slate-950 border-2 border-slate-200 overflow-hidden flex items-center justify-center"
-          >
-            <video
-              v-if="getVideoUrl(targetSignObj)"
-              ref="signVideoEl"
-              :key="getVideoUrl(targetSignObj)"
-              :src="getVideoUrl(targetSignObj)"
-              autoplay
-              loop
-              playsinline
-              class="w-full h-full object-cover"
-            />
-            <img
-              v-else-if="getRepresentationImageUrl(targetSignObj)"
-              :src="getRepresentationImageUrl(targetSignObj)"
-              :alt="targetSignObj.meaning"
-              class="w-full h-full object-cover"
-            />
-            <FontAwesomeIcon
-              v-else
-              :icon="faHands"
-              class="text-4xl text-blue-600/50"
-            />
-          </div>
-        </section>
-
-        <!-- Objetivo FRASE (PHRASE) -->
-        <section
-          v-else-if="currentChallenge.target_type === 'PHRASE'"
-          class="bg-white rounded-3xl border-2 border-slate-200 p-3 space-y-3"
-        >
-          <div
-            class="w-full aspect-[13/10] rounded-2xl bg-slate-950 border-2 border-slate-200 overflow-hidden relative"
-          >
-            <video
-              v-if="activePhraseVideoUrl"
-              ref="phraseVideoEl"
-              :key="activePhraseVideoUrl + '_' + phrasePlayIndex"
-              :src="activePhraseVideoUrl"
-              autoplay
-              loop
-              playsinline
-              @ended="onPhraseVideoEnded"
-              class="w-full h-full object-cover"
-            />
-            <div
-              v-else
-              class="w-full h-full flex flex-col items-center justify-center gap-2 text-slate-400 p-4"
-            >
-              <FontAwesomeIcon :icon="faHands" class="text-3xl" />
-              <span class="text-xs font-black text-center">
-                {{
-                  targetPhraseObj?.glosses ||
-                  targetPhraseSigns.map((s) => s.gloss).join(" ") ||
-                  "Sin video"
-                }}
-              </span>
-            </div>
-          </div>
-
-          <p
-            v-if="
-              currentChallenge.challenge_type === 'FREE_PRACTICE' &&
-              targetPhraseObj?.sentence_meaning
-            "
-            class="text-xs font-bold text-slate-600 text-center"
-          >
-            {{ targetPhraseObj.sentence_meaning }}
-          </p>
-        </section>
-
-        <!-- Múltiples opciones seleccionables para QUIZ_MULTIPLE y DEMO -->
-        <div
+        <NonManualHintBanner
           v-if="
-            ['QUIZ_MULTIPLE', 'DEMO'].includes(
-              currentChallenge.challenge_type,
-            ) && shuffledOptions.length > 0
+            activeNonManualHint &&
+            feedbackState === 'correct' &&
+            currentChallenge.challenge_type !== 'CURIOSITY'
           "
-          class="flex gap-2.5"
-        >
-          <button
-            v-for="(opt, idx) in shuffledOptions"
-            :key="idx + '_' + opt"
-            type="button"
-            :disabled="Boolean(feedbackState)"
-            @click="selectedOption = opt"
-            :class="[
-              'w-full rounded-2xl relative border-2 text-sm font-black transition-all cursor-pointer',
-              feedbackState === 'incorrect' && failedOptions.includes(opt)
-                ? 'bg-red-500 text-white border-red-600'
-                : feedbackState === 'incorrect' &&
-                    effectiveCorrectAnswer &&
-                    opt.trim().toLowerCase() ===
-                      effectiveCorrectAnswer.trim().toLowerCase()
-                  ? 'bg-emerald-500 text-white border-emerald-600'
-                  : selectedOption === opt
-                    ? 'bg-blue-500  border-blue-600 shadow-xs'
-                    : 'bg-white text-slate-800 border-slate-200 hover:border-blue-400',
-            ]"
-          >
-            <img
-              v-if="getOptionImageUrl(opt)"
-              :src="getOptionImageUrl(opt)"
-              :alt="opt"
-              class="w-full h-full rounded-xl object-cover bg-slate-100 shrink-0 border border-black/10"
-            />
-            <span class="truncate absolute bottom-2 inset-x-0 bg-white w-min mx-auto px-4 py-1 rounded-lg">{{ opt }}</span>
-          </button>
-        </div>
+          :hint="activeNonManualHint"
+        />
+
+        <!-- Emparejamiento (MATCHING) -->
+        <MatchingChallenge
+          v-if="currentChallenge.challenge_type === 'MATCHING'"
+          ref="activeChallengeRef"
+          :key="(currentChallenge.id || currentStep) + '_matching'"
+          :challenge="currentChallenge"
+          :parsed-config="parsedConfig"
+          :target-sign="targetSignObj"
+          :signs-catalog="signsCatalog"
+          :feedback-state="feedbackState"
+          :is-locked="isChallengeLocked"
+          @correct="handleChallengeCorrect"
+          @incorrect="handleChallengeIncorrect"
+          @info="handleChallengeInfo"
+          @clear-info="clearInfoFeedback"
+        />
+
+        <!-- Opción Múltiple Inversa (REVERSE_QUIZ) -->
+        <ReverseQuizChallenge
+          v-else-if="currentChallenge.challenge_type === 'REVERSE_QUIZ'"
+          ref="activeChallengeRef"
+          :key="(currentChallenge.id || currentStep) + '_reverse'"
+          :challenge="currentChallenge"
+          :parsed-config="parsedConfig"
+          :target-sign="targetSignObj"
+          :signs-catalog="signsCatalog"
+          :phrases-catalog="phrasesCatalog"
+          :reverse-slot-signs="reverseSlotSigns"
+          :feedback-state="feedbackState"
+          :is-locked="isChallengeLocked"
+          @correct="handleChallengeCorrect"
+          @incorrect="handleChallengeIncorrect"
+          @info="handleChallengeInfo"
+          @clear-info="clearInfoFeedback"
+        />
+
+        <!-- Aclaración o Curiosidad (CURIOSITY / FREE_PRACTICE) -->
+        <CuriosityChallenge
+          v-else-if="
+            READONLY_CHALLENGE_TYPES.includes(currentChallenge.challenge_type)
+          "
+          ref="activeChallengeRef"
+          :key="(currentChallenge.id || currentStep) + '_curiosity'"
+          :challenge="currentChallenge"
+          :target-sign="targetSignObj"
+          :target-phrase="targetPhraseObj"
+          :phrase-signs="targetPhraseSigns"
+          :non-manual-hint="activeNonManualHint"
+          @advance="advanceStepOrFinish"
+        />
+
+        <!-- Completar Frase con Glosa Faltante (FILL_GLOSS) -->
+        <FillGlossChallenge
+          v-else-if="currentChallenge.challenge_type === 'FILL_GLOSS'"
+          ref="activeChallengeRef"
+          :key="(currentChallenge.id || currentStep) + '_fill_gloss'"
+          :challenge="currentChallenge"
+          :parsed-config="parsedConfig"
+          :target-phrase="targetPhraseObj"
+          :phrase-signs="targetPhraseSigns"
+          :signs-catalog="signsCatalog"
+          :feedback-state="feedbackState"
+          :is-locked="isChallengeLocked"
+          @correct="handleChallengeCorrect"
+          @incorrect="handleChallengeIncorrect"
+          @info="handleChallengeInfo"
+          @clear-info="clearInfoFeedback"
+        />
+
+        <!-- Ordenar las Glosas (ORDER_GLOSS) -->
+        <OrderGlossChallenge
+          v-else-if="currentChallenge.challenge_type === 'ORDER_GLOSS'"
+          ref="activeChallengeRef"
+          :key="(currentChallenge.id || currentStep) + '_order_gloss'"
+          :challenge="currentChallenge"
+          :parsed-config="parsedConfig"
+          :target-phrase="targetPhraseObj"
+          :phrase-signs="targetPhraseSigns"
+          :feedback-state="feedbackState"
+          :is-locked="isChallengeLocked"
+          @correct="handleChallengeCorrect"
+          @incorrect="handleChallengeIncorrect"
+          @info="handleChallengeInfo"
+          @clear-info="clearInfoFeedback"
+        />
+
+        <!-- Trivia Independiente (TRIVIA) -->
+        <TriviaChallenge
+          v-else-if="currentChallenge.challenge_type === 'TRIVIA'"
+          ref="activeChallengeRef"
+          :key="(currentChallenge.id || currentStep) + '_trivia'"
+          :challenge="currentChallenge"
+          :parsed-config="parsedConfig"
+          :feedback-state="feedbackState"
+          :is-locked="isChallengeLocked"
+          @correct="handleChallengeCorrect"
+          @incorrect="handleChallengeIncorrect"
+          @info="handleChallengeInfo"
+          @clear-info="clearInfoFeedback"
+        />
+
+        <!-- Opción Múltiple (QUIZ_MULTIPLE / DEMO) -->
+        <MultipleQuizChallenge
+          v-else
+          ref="activeChallengeRef"
+          :key="(currentChallenge.id || currentStep) + '_multiple'"
+          :challenge="currentChallenge"
+          :parsed-config="parsedConfig"
+          :target-sign="targetSignObj"
+          :target-phrase="targetPhraseObj"
+          :phrase-signs="targetPhraseSigns"
+          :signs-catalog="signsCatalog"
+          :feedback-state="feedbackState"
+          :is-locked="isChallengeLocked"
+          @correct="handleChallengeCorrect"
+          @incorrect="handleChallengeIncorrect"
+          @info="handleChallengeInfo"
+          @clear-info="clearInfoFeedback"
+        />
       </div>
     </template>
   </main>
+
   <!-- Pie inferior: Feedback inmediato + botón Comprobar / Reintentar / Siguiente -->
   <div
     :class="
@@ -1142,20 +751,42 @@ const retryLesson = async () => {
         'bg-emerald-50 border-emerald-300 text-emerald-800':
           feedbackState === 'correct',
         'bg-red-50 border-red-300 text-red-700': feedbackState === 'incorrect',
+        'bg-amber-50 border-amber-300 text-amber-800': feedbackState === 'info',
       })
     "
   >
     <div class="w-full mx-auto max-w-2xl px-4">
       <div
         v-if="feedbackMessage"
-        :class="['p-2 text-xs font-black text-center']"
+        :class="['p-2 text-xs font-black text-center space-y-1']"
       >
-        {{ feedbackMessage }}
+        <div class="flex items-center justify-center gap-1.5">
+          <FontAwesomeIcon
+            v-if="feedbackState === 'correct'"
+            :icon="faCheckCircle"
+            class="text-sm"
+          />
+          <FontAwesomeIcon
+            v-else-if="feedbackState === 'incorrect'"
+            :icon="faCircleXmark"
+            class="text-sm"
+          />
+          <span>{{ feedbackMessage }}</span>
+        </div>
+        <p v-if="feedbackDetail" class="text-xs font-bold">
+          {{ feedbackDetail }}
+        </p>
       </div>
 
       <Button
         type="button"
-        :variant="feedbackState === 'correct' ? 'studio' : 'primary'"
+        :variant="
+          feedbackState === 'correct'
+            ? 'studio'
+            : feedbackState === 'incorrect'
+              ? 'danger'
+              : 'primary'
+        "
         class="w-full"
         @click="handleContinue"
       >

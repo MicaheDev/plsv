@@ -1,1 +1,0 @@
-import{_ as o}from"./Working.vue_vue_type_script_setup_true_lang-5vrULarR.js";import{E as r,o as a}from"./index-DFVCJr_g.js";const n={__name:"DictionaryView",setup(e){return(t,_)=>(a(),r(o))}};export{n as default};

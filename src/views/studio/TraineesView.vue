@@ -4,6 +4,7 @@ import Button from "@/components/Button.vue";
 import Input from "@/components/Input.vue";
 import BottomSheet from "@/components/BottomSheet.vue";
 import pb from "@/services/pb";
+import { useToast } from "@/stores/toast";
 import {
   faPlus,
   faPen,
@@ -16,6 +17,7 @@ import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 
 // Estados
 const students = ref([]);
+const { toast } = useToast();
 const isLoading = ref(false);
 const errorMessage = ref("");
 const isModalOpen = ref(false);
@@ -152,7 +154,8 @@ const handleSaveStudent = async () => {
   }
 
   try {
-    if (editingStudentId.value) {
+    const isEditing = Boolean(editingStudentId.value);
+    if (isEditing) {
       // Actualiza nombre y cédula sin sobrescribir el username elegido por el aprendiz
       await pb.collection("users").update(editingStudentId.value, {
         fullName,
@@ -179,6 +182,12 @@ const handleSaveStudent = async () => {
 
     isModalOpen.value = false;
     await fetchStudents();
+    toast.success(
+      isEditing
+        ? "Datos del aprendiz actualizados."
+        : "Aprendiz registrado correctamente.",
+      isEditing ? "Aprendiz actualizado" : "Aprendiz creado",
+    );
   } catch (error) {
     console.error("Error al guardar estudiante:", error);
     const fieldErrors = error?.response?.data || error?.data || {};
@@ -195,6 +204,7 @@ const handleSaveStudent = async () => {
     } else {
       errorMessage.value = error?.message || "Error al procesar la operación.";
     }
+    toast.error(errorMessage.value);
   } finally {
     isLoading.value = false;
   }
@@ -207,9 +217,10 @@ const handleDeleteStudent = async (id) => {
   try {
     await pb.collection("users").delete(id);
     await fetchStudents();
+    toast.success("Aprendiz eliminado del sistema.", "Aprendiz eliminado");
   } catch (error) {
     console.error("Error al eliminar:", error);
-    alert("No se pudo eliminar el estudiante.");
+    toast.error("No se pudo eliminar el estudiante.");
   }
 };
 

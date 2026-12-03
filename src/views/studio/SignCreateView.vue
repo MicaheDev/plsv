@@ -5,6 +5,7 @@ import Button from "@/components/Button.vue";
 import Input from "@/components/Input.vue";
 import Select from "@/components/Select.vue";
 import pb from "@/services/pb";
+import { useToast } from "@/stores/toast";
 import {
   faArrowLeft,
   faCrop,
@@ -26,6 +27,7 @@ import { categoryOptions, emotionOptions } from "@/utilities/selects";
 
 const route = useRoute();
 const router = useRouter();
+const { toast } = useToast();
 
 const signForm = ref({
   gloss: "",
@@ -555,13 +557,16 @@ const handleSaveSign = async () => {
 
     const newSign = await pb.collection("signs").create(formData);
     sessionStorage.setItem("studio_newly_created_sign_id", newSign.id);
+    toast.success("Seña creada correctamente.", "Seña registrada");
 
     const returnTo = route.query.returnTo || "/studio/route";
     router.push(returnTo);
   } catch (err) {
     console.error("Error al guardar seña:", err);
-    errorMessage.value =
+    const msg =
       err?.data?.message || err?.message || "No se pudo guardar la seña.";
+    errorMessage.value = msg;
+    toast.error(msg);
   } finally {
     isSaving.value = false;
   }

@@ -8,6 +8,7 @@ import Modal from "@/components/Modal.vue";
 import BottomSheet from "@/components/BottomSheet.vue";
 import Switch from "@/components/Switch.vue";
 import pb from "@/services/pb";
+import { useToast } from "@/stores/toast";
 import {
   faPlus,
   faBookOpen,
@@ -29,6 +30,7 @@ import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 import clsx from "clsx";
 
 const router = useRouter();
+const { toast } = useToast();
 
 // Nivel seleccionado (A1 por defecto)
 const selectedLevel = ref("a1");
@@ -186,8 +188,9 @@ const openEditModuleSheet = (mod, event) => {
 };
 
 const saveModule = async () => {
+  const isEditing = Boolean(editingModuleId.value);
   try {
-    if (editingModuleId.value) {
+    if (isEditing) {
       await pb.collection("modules").update(editingModuleId.value, {
         title: moduleForm.value.title,
         description: moduleForm.value.description,
@@ -207,9 +210,15 @@ const saveModule = async () => {
     isModuleSheetOpen.value = false;
     editingModuleId.value = null;
     await fetchModulesAndLessons();
+    toast.success(
+      isEditing
+        ? "Módulo actualizado correctamente."
+        : "Módulo creado correctamente.",
+      isEditing ? "Módulo actualizado" : "Módulo creado",
+    );
   } catch (error) {
     console.error("Error al guardar el módulo:", error);
-    alert("Hubo un error al procesar el módulo.");
+    toast.error("Hubo un error al guardar el módulo.");
   }
 };
 
@@ -227,9 +236,10 @@ const deleteModule = async (modId, event) => {
 
     await pb.collection("modules").delete(modId);
     await fetchModulesAndLessons();
+    toast.success("Módulo y sus lecciones eliminados.", "Módulo eliminado");
   } catch (error) {
     console.error("Error al eliminar el módulo:", error);
-    alert("No se pudo eliminar el módulo.");
+    toast.error("No se pudo eliminar el módulo.");
   }
 };
 
@@ -247,8 +257,10 @@ const moveModulePosition = async (index, direction, event) => {
     await pb.collection("modules").update(currentMod.id, { position: targetMod.position });
     await pb.collection("modules").update(targetMod.id, { position: currentMod.position });
     await fetchModulesAndLessons();
+    toast.studio("Orden de módulos actualizado.");
   } catch (error) {
     console.error("Error al reordenar módulos:", error);
+    toast.error("No se pudo reordenar el módulo.");
   }
 };
 
@@ -308,9 +320,10 @@ const saveLesson = async () => {
 
     isLessonSheetOpen.value = false;
     await fetchModulesAndLessons();
+    toast.success("Lección creada correctamente.", "Lección creada");
   } catch (error) {
     console.error("Error al guardar la lección:", error);
-    alert("Hubo un error al registrar la lección.");
+    toast.error("Hubo un error al registrar la lección.");
   }
 };
 
@@ -322,9 +335,10 @@ const deleteLessonDirectly = async (lessonId, event) => {
   try {
     await pb.collection("lessons").delete(lessonId);
     await fetchModulesAndLessons();
+    toast.success("Lección eliminada correctamente.", "Lección eliminada");
   } catch (error) {
     console.error("Error al eliminar la lección:", error);
-    alert("No se pudo eliminar la lección.");
+    toast.error("No se pudo eliminar la lección.");
   }
 };
 
@@ -356,8 +370,10 @@ const onDropLesson = async (targetModuleId, targetLessonPosition) => {
     });
 
     await fetchModulesAndLessons();
+    toast.studio("Lección movida correctamente.");
   } catch (error) {
     console.error("Error al reordenar la lección con Drag & Drop:", error);
+    toast.error("No se pudo mover la lección.");
   } finally {
     draggedLessonId = null;
   }

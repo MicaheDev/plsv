@@ -2,6 +2,7 @@
 // Importamos las funciones necesarias de Vue y Vue Router
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
+import Toast from '@/components/Toast.vue'
 
 // Obtenemos la información de la ruta actual (URL en la que está el usuario)
 const route = useRoute()
@@ -25,4 +26,5 @@ const currentLayout = computed(() => route.meta.layout || 'div')
   <component :is="currentLayout">
     <RouterView />
   </component>
+  <Toast />
 </template>

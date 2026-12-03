@@ -6,6 +6,7 @@ import PocketBase from 'pocketbase';
  * Se conecta al servidor local de PocketBase ejecutándose en el puerto 8090.
  */
 const pb = new PocketBase('http://127.0.0.1:8090');
+//const pb = new PocketBase();
 
 /**
  * ESCUCHADOR DE AUTENTICACIÓN

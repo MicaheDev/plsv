@@ -5,6 +5,7 @@ import Button from "@/components/Button.vue";
 import Input from "@/components/Input.vue";
 import BottomSheet from "@/components/BottomSheet.vue";
 import pb from "@/services/pb";
+import { useToast } from "@/stores/toast";
 import {
   faArrowLeft,
   faPlus,
@@ -16,6 +17,7 @@ import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 import { emotionOptions, getEmotionLabel } from "@/utilities/selects";
 
 const router = useRouter();
+const { toast } = useToast();
 
 const phrases = ref([]);
 const isLoading = ref(true);
@@ -129,9 +131,10 @@ const deletePhrase = async (phrase) => {
     isSheetOpen.value = false;
     selectedPhrase.value = null;
     await fetchPhrases();
+    toast.success("Frase eliminada correctamente.", "Frase eliminada");
   } catch (err) {
     console.error("Error al eliminar frase:", err);
-    alert("No se pudo eliminar la frase.");
+    toast.error("No se pudo eliminar la frase.");
   }
 };
 </script>

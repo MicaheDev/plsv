@@ -5,6 +5,7 @@ import Button from "@/components/Button.vue";
 import Input from "@/components/Input.vue";
 import Select from "@/components/Select.vue";
 import pb from "@/services/pb";
+import { useToast } from "@/stores/toast";
 import {
   faArrowLeft,
   faPlus,
@@ -20,6 +21,7 @@ import { emotionOptions } from "@/utilities/selects";
 
 const route = useRoute();
 const router = useRouter();
+const { toast } = useToast();
 
 const NEW_PHRASE_KEY = "studio_newly_created_phrase_id";
 
@@ -154,6 +156,7 @@ glosses: glossesSequence,
     }
 
     sessionStorage.setItem(NEW_PHRASE_KEY, createdPhrase.id);
+    toast.success("Frase orquestada y guardada.", "Frase creada");
     const returnTo = route.query.returnTo || "/studio/route";
     router.push(returnTo);
   } catch (err) {
@@ -164,10 +167,12 @@ glosses: glossesSequence,
       await pb.collection("phrases").delete(createdPhrase.id).catch(() => {});
     }
 
-    errorMessage.value =
+    const msg =
       err?.data?.message ||
       err?.message ||
       "No se pudo guardar la frase o su secuencia en PocketBase.";
+    errorMessage.value = msg;
+    toast.error(msg);
   } finally {
     isSaving.value = false;
   }
